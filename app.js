@@ -1,0 +1,76 @@
+import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm";
+import {CONFIG as C} from "./config.js";
+const sb=createClient(C.SUPABASE_URL,C.SUPABASE_KEY);
+const $=s=>document.querySelector(s),app=$("#app"),S={tab:"home",busy:false},R={};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const baht=n=>Number(n||0).toLocaleString("th-TH",{style:"currency",currency:"THB"});
+const bkk=()=>new Date(Date.now()+7*36e5).toISOString();
+const logs=[],log=(w,e)=>{logs.unshift(bkk().slice(11,19)+" ["+w+"] "+String(e?.message||e).slice(0,300));logs.length=Math.min(logs.length,30)};
+const MSG={receipt_locked:"ใบเสร็จถูกล็อกแล้ว",payment_method_required:"เลือกบัญชีที่ใช้ชำระ",expense_type_required:"เลือกประเภทค่าใช้จ่ายทุกรายการ",net_total_required:"กรอกยอดสุทธิตามใบเสร็จ",purchased_at_required:"กรอกวันเวลาที่ซื้อ",no_items:"ต้องมีอย่างน้อย 1 รายการ",item_total_missing:"กรอกราคารวมทุกรายการ",vat_type_required:"ระบุประเภท VAT ของทุกรายการ (ใบเสร็จมี VAT)",total_mismatch:"ยอดรวมไม่ตรงกับยอดสุทธิ",vat_mismatch:"VAT ไม่ตรงกับที่คำนวณ",possible_duplicate:"อาจเป็นใบเสร็จซ้ำ",discount_exceeds_subtotal:"ส่วนลดมากกว่ายอดรวม","Invalid login":"อีเมลหรือรหัสผ่านไม่ถูกต้อง"};
+const msg=e=>{const m=e?.message||String(e);return Object.entries(MSG).find(([k])=>m.includes(k))?.[1]||m};
+const toast=t=>{const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",3500)};
+const q=async p=>{const{data,error}=await p;if(error)throw error;return data};
+async function run(fn){if(S.busy)return;S.busy=true;document.querySelectorAll("button").forEach(b=>b.disabled=true);
+ try{await fn()}catch(e){log("ui",e);toast(msg(e))}finally{S.busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false)}}
+const on=(sel,fn)=>{const e=$(sel);if(e)e.onclick=()=>run(fn)};
+const opts=(a,k,v,sel)=>a.map(x=>`<option value="${x[k]}"${x[k]===sel?" selected":""}>${esc(x[v])}</option>`).join("");
+const ST={draft:"ฉบับร่าง",uploaded:"รอประมวลผล",processing:"กำลังประมวลผล",needs_review:"รอตรวจ",confirmed:"ยืนยันแล้ว",voided:"ยกเลิก",failed:"ล้มเหลว"};
+
+async function boot(){
+ const{data:{session}}=await sb.auth.getSession();S.user=session?.user;
+ if(!S.user)return login();
+ const[t,c,p,pr]=await Promise.all([sb.from("expense_types").select("id,name_th").is("deleted_at",null).order("sort_order"),sb.from("categories").select("id,name").is("deleted_at",null).order("sort_order"),sb.from("payment_methods").select("id,name").is("deleted_at",null).order("sort_order"),sb.from("profiles").select("default_workspace_id").single()]);
+ for(const r of[t,c,p,pr])if(r.error){log("boot",r.error);toast(msg(r.error))}
+ R.types=t.data||[];R.cats=c.data||[];R.pms=p.data||[];S.ws=pr.data?.default_workspace_id;go(S.tab)}
+function login(){app.innerHTML=`<main><h2>Bill OS</h2><form class="card" id="lf"><label>อีเมล<input id="em" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input id="pw" type="password" autocomplete="current-password" required></label><button class="p" style="width:100%">เข้าสู่ระบบ</button></form></main>`;
+ $("#lf").onsubmit=e=>{e.preventDefault();run(async()=>{const{error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});if(error)throw error;await boot()})}}
+function shell(h){app.innerHTML=`<nav><b>Bill OS</b>${[["home","ภาพรวม"],["list","ใบเสร็จ"],["set","ตั้งค่า"]].map(([k,l])=>`<button data-t="${k}" class="${S.tab===k?"on":""}">${l}</button>`).join("")}</nav><main>${h}</main>`;
+ document.querySelectorAll("nav [data-t]").forEach(b=>b.onclick=()=>run(()=>go(b.dataset.t)))}
+async function go(t){S.tab=t;({home,list,set:settings})[t]()}
+
+async function home(){shell("<p class=mute>กำลังโหลด…</p>");
+ const day=bkk().slice(0,10),mo=day.slice(0,7)+"-01";
+ const rows=await q(sb.from("v_spend_lines").select("amount_paid,purchase_date").gte("purchase_date",mo));
+ const sum=a=>a.reduce((s,x)=>s+Number(x.amount_paid||0),0);
+ const{count}=await sb.from("receipts").select("id",{count:"exact",head:true}).in("status",["draft","needs_review"]).is("deleted_at",null);
+ shell(`<h2>ภาพรวม</h2><div class="kpi"><div class="card"><div class="mute">วันนี้</div><div class="big">${baht(sum(rows.filter(x=>x.purchase_date===day)))}</div></div><div class="card"><div class="mute">เดือนนี้</div><div class="big">${baht(sum(rows))}</div></div></div><div class="card">ใบเสร็จรอตรวจ/ฉบับร่าง: <b>${count||0}</b><div class="mute">ยอดจ่ายจริง รวม VAT หักส่วนลดแล้ว เฉพาะใบเสร็จที่ยืนยันแล้ว</div></div><button class="p" id="nw">+ ใบเสร็จใหม่</button>`);
+ on("#nw",()=>form())}
+
+async function list(){const rs=await q(sb.from("receipts").select("id,seller_name_raw,purchased_at,net_total,status").is("deleted_at",null).order("purchased_at",{ascending:false,nullsFirst:true}).limit(50));
+ shell(`<h2>ใบเสร็จ</h2><button class="p" id="nw">+ ใบเสร็จใหม่</button><div class="card" style="margin-top:12px">${rs.map(r=>`<div class="row" data-id="${r.id}"><div>${esc(r.seller_name_raw||"(ไม่ระบุร้าน)")}<div class="mute">${r.purchased_at?new Date(r.purchased_at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"medium",timeStyle:"short"}):"ยังไม่ระบุวันที่"}</div></div><div style="text-align:right">${r.net_total==null?"-":baht(r.net_total)}<div><span class="tag ${r.status==="confirmed"?"ok":""}">${ST[r.status]||r.status}</span></div></div></div>`).join("")||"<p class=mute>ยังไม่มีใบเสร็จ กด “ใบเสร็จใหม่” เพื่อเริ่ม</p>"}</div>`);
+ on("#nw",()=>form());document.querySelectorAll(".row").forEach(d=>d.onclick=()=>run(()=>form(d.dataset.id)))}
+
+const VT=[["vat","VAT"],["exempt","ยกเว้น"],["zero","0%"],["unknown","ไม่ระบุ"]];
+const itemRow=(i={})=>`<div class="it"><input class="n" placeholder="ชื่อสินค้า" value="${esc(i.raw_name)}"><input class="q" type="number" step="any" placeholder="จำนวน" value="${i.qty??1}"><input class="t" type="number" step="0.01" placeholder="ราคารวม" value="${i.line_total??""}"><select class="v">${VT.map(([k,l])=>`<option value="${k}"${(i.vat_type||"unknown")===k?" selected":""}>${l}</option>`).join("")}</select><select class="e"><option value="">ประเภท</option>${opts(R.types,"id","name_th",i.expense_type_id)}</select><select class="c"><option value="">หมวด</option>${opts(R.cats,"id","name",i.category_id)}</select><button type="button" class="s x">✕</button></div>`;
+const val=()=>{const g=s=>$(s).value;return{at:g("#at")?g("#at")+":00+07:00":null,seller:g("#sl").trim(),no:g("#no").trim(),tax:g("#tx").trim(),pm:g("#pm"),inc:$("#inc").checked,disc:+g("#dc")||0,vat:g("#vt"),net:g("#nt")}};
+const rows=()=>[...document.querySelectorAll(".it")].map(d=>{const f=c=>d.querySelector(c);return{raw_name:f(".n").value.trim(),qty:+f(".q").value||1,line_total:f(".t").value===""?null:+f(".t").value,vat_type:f(".v").value,expense_type_id:f(".e").value||null,category_id:f(".c").value||null}}).filter(x=>x.raw_name);
+async function save(id){const v=val(),it=rows();
+ const row={workspace_id:S.ws,purchased_at:v.at,seller_name_raw:v.seller||null,receipt_no:v.no||null,tax_invoice_no:v.tax||null,payment_method_id:v.pm||null,prices_include_vat:v.inc,bill_discount:v.disc,vat_amount:v.vat===""?null:+v.vat,net_total:v.net===""?null:+v.net,source:"manual"};
+ if(id)await q(sb.from("receipts").update(row).eq("id",id));else id=(await q(sb.from("receipts").insert(row).select("id").single())).id;
+ await q(sb.from("receipt_items").delete().eq("receipt_id",id));
+ if(it.length)await q(sb.from("receipt_items").insert(it.map((x,i)=>({...x,workspace_id:S.ws,receipt_id:id,line_no:i+1}))));
+ return id}
+async function doConfirm(id){let a=false,d=false;
+ for(let k=0;k<3;k++){try{return await q(sb.rpc("confirm_receipt",{p_receipt_id:id,p_accept_mismatch:a,p_accept_duplicate:d}))}
+ catch(e){const m=e.message||"";if(/total_mismatch|vat_mismatch/.test(m)&&!a&&window.confirm(msg(e)+" — ยืนยันต่อไปหรือไม่?"))a=true;else if(/possible_duplicate/.test(m)&&!d&&window.confirm("อาจเป็นใบเสร็จซ้ำ — ยืนยันต่อไปหรือไม่?"))d=true;else throw e}}}
+async function form(id){let r={prices_include_vat:true,bill_discount:0,status:"draft"},it=[];
+ if(id){r=await q(sb.from("receipts").select("*").eq("id",id).single());it=await q(sb.from("receipt_items").select("*").eq("receipt_id",id).is("deleted_at",null).order("line_no"))}
+ const lock=["confirmed","voided"].includes(r.status),at=r.purchased_at?new Date(new Date(r.purchased_at).getTime()+7*36e5).toISOString().slice(0,16):bkk().slice(0,16);
+ shell(`<h2>${id?"ใบเสร็จ":"ใบเสร็จใหม่"} <span class="tag ${r.status==="confirmed"?"ok":""}">${ST[r.status]}</span></h2><fieldset ${lock?"disabled":""} style="border:0;padding:0;margin:0"><div class="card"><div class="g2"><label>วันเวลาที่ซื้อ (เวลาไทย)<input id="at" type="datetime-local" value="${at}"></label><label>ร้านค้า<input id="sl" value="${esc(r.seller_name_raw)}"></label><label>เลขที่ใบเสร็จ<input id="no" value="${esc(r.receipt_no)}"></label><label>เลขที่ใบกำกับภาษี<input id="tx" value="${esc(r.tax_invoice_no)}"></label><label>บัญชีที่ใช้ชำระ<select id="pm"><option value="">เลือก</option>${opts(R.pms,"id","name",r.payment_method_id)}</select></label><label>ราคาในใบเสร็จ<select id="inc"><option value="1"${r.prices_include_vat?" selected":""}>รวม VAT แล้ว</option><option value="0"${r.prices_include_vat?"":" selected"}>ยังไม่รวม VAT</option></select></label><label>ส่วนลดท้ายบิล (บาท)<input id="dc" type="number" step="0.01" value="${r.bill_discount??0}"></label><label>VAT ตามใบเสร็จ (ถ้ามี)<input id="vt" type="number" step="0.01" value="${r.vat_amount??""}"></label><label>ยอดสุทธิตามใบเสร็จ<input id="nt" type="number" step="0.01" value="${r.net_total??""}"></label></div></div><div class="card"><b>รายการสินค้า</b><div id="its" style="margin-top:8px">${(it.length?it:[{}]).map(itemRow).join("")}</div><button type="button" class="s" id="ad">+ เพิ่มรายการ</button></div></fieldset><div class="card mute" id="rs">กด “ตรวจยอด” เพื่อดูผลคำนวณ</div><div class="bar">${lock?"":`<button class="s" id="sv">บันทึกร่าง</button><button class="s" id="ck">ตรวจยอด</button><button class="p" id="cf">ยืนยัน</button>`}${r.status==="confirmed"?`<button class="s" id="ro">เปิดแก้ไข</button>`:""}${id&&r.status!=="voided"?`<button class="d" id="vd">ยกเลิกใบเสร็จ</button>`:""}</div>`);
+ $("#inc").onchange=null;const wire=()=>document.querySelectorAll(".x").forEach(b=>b.onclick=()=>b.closest(".it").remove());wire();
+ const ad=$("#ad");if(ad)ad.onclick=()=>{$("#its").insertAdjacentHTML("beforeend",itemRow());wire()};
+ const sv=async()=>{if(!rows().length)throw new Error("no_items");id=await save(id)};
+ const chk=async()=>{const s=await q(sb.rpc("recalculate_receipt",{p_receipt_id:id}));$("#rs").innerHTML=`จ่ายจริงรวม <b>${baht(s.paid_total)}</b> · ก่อน VAT ${baht(s.before_vat_total)} · VAT ${baht(s.vat_total)} · ส่วนต่างจากยอดสุทธิ <b>${baht(s.diff)}</b>${Math.abs(s.diff)>.05||Math.abs(s.vat_diff)>.05?" ⚠ ไม่ตรง":""}`};
+ on("#sv",async()=>{await sv();toast("บันทึกแล้ว")});
+ on("#ck",async()=>{await sv();await chk()});
+ on("#cf",async()=>{await sv();await doConfirm(id);toast("ยืนยันแล้ว");await form(id)});
+ on("#ro",async()=>{const m=window.prompt("เหตุผลที่เปิดแก้ไข");if(!m)return;await q(sb.rpc("reopen_receipt",{p_receipt_id:id,p_reason:m}));await form(id)});
+ on("#vd",async()=>{const m=window.prompt("เหตุผลที่ยกเลิก");if(!m)return;await q(sb.rpc("void_receipt",{p_receipt_id:id,p_reason:m}));toast("ยกเลิกแล้ว");await list()})}
+
+async function settings(){shell(`<h2>ตั้งค่า</h2><div class="card"><b>เพิ่มบัญชีที่ใช้ชำระ</b><label>ชื่อบัญชี<input id="pn"></label><button class="p" id="pa">เพิ่ม</button></div><div class="card"><b>Debug</b><pre>เวอร์ชัน ${C.VERSION}\nผู้ใช้ ${esc(S.user?.email)}\nWorkspace ${esc(S.ws)}\n\n${esc(logs.join("\n")||"(ยังไม่มี Error)")}</pre><div class="bar"><button class="s" id="tc">ทดสอบการเชื่อมต่อ</button><button class="s" id="cp">คัดลอก Log</button></div></div><button class="d" id="lo">ออกจากระบบ</button>`);
+ on("#pa",async()=>{const n=$("#pn").value.trim();if(!n)return;await q(sb.from("payment_methods").insert({workspace_id:S.ws,name:n,kind:"bank"}));R.pms=await q(sb.from("payment_methods").select("id,name").is("deleted_at",null).order("sort_order"));toast("เพิ่มแล้ว")});
+ on("#tc",async()=>{const{error}=await sb.from("receipts").select("id",{head:true,count:"exact"});if(error)throw error;toast("เชื่อมต่อสำเร็จ")});
+ on("#cp",async()=>{await navigator.clipboard.writeText(logs.join("\n"));toast("คัดลอกแล้ว")});
+ on("#lo",async()=>{await sb.auth.signOut();S.user=null;login()})}
+window.addEventListener("error",e=>log("js",e.message));window.addEventListener("unhandledrejection",e=>log("promise",e.reason));
+boot().catch(e=>{log("boot",e);app.innerHTML=`<main><h2>เปิดแอปไม่ได้</h2><pre>${esc(msg(e))}</pre></main>`});
