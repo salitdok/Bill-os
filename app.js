@@ -1,6 +1,6 @@
-import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm";
 import {CONFIG as C} from "./config.js";
-const sb=createClient(C.SUPABASE_URL,C.SUPABASE_KEY);
+let sb;
+try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
 const $=s=>document.querySelector(s),app=$("#app"),S={tab:"home",busy:false},R={};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const baht=n=>Number(n||0).toLocaleString("th-TH",{style:"currency",currency:"THB"});
