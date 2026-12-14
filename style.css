@@ -16,3 +16,5 @@ button.p{background:var(--ac);color:var(--acf);border-color:var(--ac);font-weigh
 @media(max-width:700px){.it{grid-template-columns:1fr 1fr}.it .n{grid-column:1/-1}.kpi,.g2{grid-template-columns:1fr}}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;display:none;max-width:90vw}
 pre{white-space:pre-wrap;word-break:break-word;font-size:13px}
+
+.it .vc{grid-column:1/-1}
