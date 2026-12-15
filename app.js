@@ -28,17 +28,74 @@ function shell(h){app.innerHTML=`<nav><b>Bill OS</b>${[["home","ภาพรว�
  document.querySelectorAll("nav [data-t]").forEach(b=>b.onclick=()=>run(()=>go(b.dataset.t)))}
 async function go(t){S.tab=t;({home,list,set:settings})[t]()}
 
-async function home(){shell("<p class=mute>กำลังโหลด…</p>");
- const day=bkk().slice(0,10),mo=day.slice(0,7)+"-01";
- const rows=await q(sb.from("v_spend_lines").select("amount_paid,purchase_date").gte("purchase_date",mo));
- const sum=a=>a.reduce((s,x)=>s+Number(x.amount_paid||0),0);
- const{count}=await sb.from("receipts").select("id",{count:"exact",head:true}).in("status",["draft","needs_review"]).is("deleted_at",null);
- shell(`<h2>ภาพรวม</h2><div class="kpi"><div class="card"><div class="mute">วันนี้</div><div class="big">${baht(sum(rows.filter(x=>x.purchase_date===day)))}</div></div><div class="card"><div class="mute">เดือนนี้</div><div class="big">${baht(sum(rows))}</div></div></div><div class="card">ใบเสร็จรอตรวจ/ฉบับร่าง: <b>${count||0}</b><div class="mute">ยอดจ่ายจริง รวม VAT หักส่วนลดแล้ว เฉพาะใบเสร็จที่ยืนยันแล้ว</div></div><div class="bar"><button class="p" id="sc">📷 สแกนใบเสร็จ</button><button class="s" id="nw">+ กรอกเอง</button></div>`);
- on("#nw",()=>form());on("#sc",()=>scan())}
+const today=()=>bkk().slice(0,10),pad=n=>String(n).padStart(2,"0");
+const addD=(d,n)=>{const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+const bk=ts=>new Date(new Date(ts).getTime()+7*36e5).toISOString();
+const th=d=>{const[y,m,dd]=d.split("-");return `${+dd}/${+m}/${+y+543}`};
+const MN=["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+const mEnd=(y,m)=>addD(`${m===12?y+1:y}-${pad(m===12?1:m+1)}-01`,-1);
+function rng(d,t=today()){const[y,m]=t.split("-").map(Number);
+ switch(d.p){case"today":return[t,t];case"yesterday":return[addD(t,-1),addD(t,-1)];
+ case"week":{const w=(new Date(t+"T00:00:00Z").getUTCDay()+6)%7;return[addD(t,-w),addD(t,6-w)]}
+ case"month":return[`${y}-${pad(m)}-01`,mEnd(y,m)];
+ case"lastmonth":{const yy=m===1?y-1:y,mm=m===1?12:m-1;return[`${yy}-${pad(mm)}-01`,mEnd(yy,mm)]}
+ case"year":return[`${y}-01-01`,`${y}-12-31`];
+ case"ym":return[`${d.y}-${pad(d.m)}-01`,mEnd(d.y,d.m)];
+ case"custom":return[d.f<=d.t?d.f:d.t,d.f<=d.t?d.t:d.f];default:return[null,null]}}
+async function rcv(f,t,sel){let a=[],i=0;for(;;){let y=sb.from("receipts").select(sel).eq("status","confirmed").is("deleted_at",null).order("purchased_at").order("id");
+ if(f)y=y.gte("purchased_at",f+"T00:00:00+07:00");if(t)y=y.lt("purchased_at",addD(t,1)+"T00:00:00+07:00");
+ const r=await q(y.range(i,i+999));a=a.concat(r);if(r.length<1000)break;i+=1000}return a.filter(x=>x.notes!=="MOCK TEST")}
+async function lns(f,t){let a=[],i=0;for(;;){let y=sb.from("v_spend_lines").select("category_id,amount_paid").order("item_id").order("split_id",{nullsFirst:true});
+ if(f)y=y.gte("purchase_date",f);if(t)y=y.lte("purchase_date",t);const r=await q(y.range(i,i+999));a=a.concat(r);if(r.length<1000)break;i+=1000}return a}
+const sel=(o,v)=>o.map(([k,l])=>`<option value="${k}"${String(k)===String(v)?" selected":""}>${l}</option>`).join("");
+const PR=[["today","วันนี้"],["yesterday","เมื่อวาน"],["week","สัปดาห์นี้"],["month","เดือนนี้"],["lastmonth","เดือนที่แล้ว"],["year","ปีนี้"],["ym","เลือกเดือนและปี"],["custom","กำหนดช่วงเอง"],["all","ทั้งหมด"]];
+const sum=(a,k)=>a.reduce((s,x)=>s+Number(x[k]||0),0);
+const grp=(a,key,val)=>{const m={};a.forEach(x=>{const k=key(x);m[k]=(m[k]||0)+Number(val(x)||0)});return Object.entries(m).sort((p,r)=>r[1]-p[1])};
+const bars=(e,tot)=>e.map(([k,v])=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><span style="min-width:0;word-break:break-word">${esc(k)}</span><b>${baht(v)}</b></div><div class="bb"><i style="width:${tot>0?Math.max(0,Math.round(v/tot*100)):0}%"></i></div></div>`).join("")||"<p class=mute>ไม่มีข้อมูล</p>";
+function chart(m,keys,lab){if(!keys.length)return"";const mx=Math.max(1,...keys.map(k=>m[k]||0)),w=600/keys.length;
+ return `<svg viewBox="0 0 600 150" width="100%" role="img" aria-label="กราฟรายจ่าย">${keys.map((k,i)=>{const h=(m[k]||0)/mx*118;return `<rect x="${i*w+1}" y="${128-h}" width="${Math.max(1,w-2)}" height="${Math.max(h,m[k]?1:0)}" rx="2" fill="var(--ac)"><title>${lab(k)} ${baht(m[k]||0)}</title></rect>`}).join("")}<text x="0" y="146" font-size="11" fill="var(--mute)">${lab(keys[0])}</text><text x="600" y="146" text-anchor="end" font-size="11" fill="var(--mute)">${lab(keys[keys.length-1])}</text></svg>`}
+async function home(){const d=S.d||(S.d={p:"month",m:+today().slice(5,7),y:+today().slice(0,4),f:today(),t:today()});
+ const[f,t]=rng(d);shell("<p class=mute>กำลังโหลด…</p>");
+ const rs=await rcv(f,t,"id,purchased_at,net_total,before_vat_total,vat_total,bill_discount,seller_name_raw,payment_method_id,notes"),ls=await lns(f,t);
+ const tot=sum(rs,"net_total"),vat=sum(rs,"vat_total"),bef=rs.reduce((s,x)=>s+Number(x.before_vat_total??(Number(x.net_total||0)-Number(x.vat_total||0))),0);
+ const cn=Object.fromEntries(R.cats.map(c=>[c.id,c.name])),pn=Object.fromEntries(R.pms.map(p=>[p.id,p.name]));
+ const bycat=grp(ls,x=>cn[x.category_id]||"ไม่ระบุหมวด",x=>x.amount_paid),catSum=bycat.reduce((s,x)=>s+x[1],0);
+ const bypm=grp(rs,x=>pn[x.payment_method_id]||"ไม่ระบุบัญชี",x=>x.net_total),bystore=grp(rs,x=>(x.seller_name_raw||"ไม่ระบุร้าน").trim(),x=>x.net_total).slice(0,10);
+ let days=null;if(f&&t)days=(new Date(t)-new Date(f))/864e5+1;
+ const ds=rs.map(x=>bk(x.purchased_at).slice(0,10)),lo=f||ds[0],hi=t||ds[ds.length-1];let keys=[],m={},lab;
+ if(lo&&hi){const dly=(new Date(hi)-new Date(lo))/864e5<62;
+  if(dly){for(let k=lo;k<=hi;k=addD(k,1))keys.push(k);rs.forEach((x,i)=>m[ds[i]]=(m[ds[i]]||0)+Number(x.net_total||0));lab=k=>+k.slice(8)+"/"+ +k.slice(5,7)}
+  else{let y=+lo.slice(0,4),mo=+lo.slice(5,7);while(`${y}-${pad(mo)}`<=hi.slice(0,7)){keys.push(`${y}-${pad(mo)}`);mo===12?(y++,mo=1):mo++}rs.forEach((x,i)=>{const k=ds[i].slice(0,7);m[k]=(m[k]||0)+Number(x.net_total||0)});lab=k=>MN[+k.slice(5,7)-1]+" "+(+k.slice(0,4)+543)}}
+ const yrs=[];for(let y=+today().slice(0,4);y>=+today().slice(0,4)-7;y--)yrs.push([y,y+543]);
+ shell(`<h2>ภาพรวมรายจ่าย</h2><div class="card"><div class="g2"><label>ช่วงเวลา<select id="dp">${sel(PR,d.p)}</select></label>${d.p==="ym"?`<label>เดือน / ปี (พ.ศ.)<div class="g2"><select id="dm">${sel(MN.map((n,i)=>[i+1,n]),d.m)}</select><select id="dy">${sel(yrs,d.y)}</select></div></label>`:""}${d.p==="custom"?`<label>ตั้งแต่<input id="df" type="date" value="${d.f}"></label><label>ถึง<input id="dt" type="date" value="${d.t}"></label>`:""}</div><div class="mute">${f?th(f)+" – "+th(t):"ทุกช่วงเวลา"} · เฉพาะใบเสร็จที่ยืนยันแล้ว นับตามวันที่ซื้อ (เวลาไทย)</div></div>
+ <div class="kpi"><div class="card"><div class="mute">รายจ่ายรวม (จ่ายจริง)</div><div class="big">${baht(tot)}</div></div><div class="card"><div class="mute">จำนวนใบเสร็จ</div><div class="big">${rs.length}</div></div></div>
+ <div class="card">ก่อน VAT <b>${baht(bef)}</b> · VAT <b>${baht(vat)}</b> · ส่วนลดท้ายบิล <b>${baht(sum(rs,"bill_discount"))}</b></div>
+ ${keys.length?`<div class="card"><b>${keys.length&&keys[0].length===10?"รายวัน":"รายเดือน"}</b>${chart(m,keys,lab)}</div>`:""}
+ <div class="card"><b>แยกตามหมวดหมู่</b>${bars(bycat,catSum)}${Math.abs(catSum-tot)>.05?`<div class="mute">⚠ ผลรวมหมวด ${baht(catSum)} ต่างจากยอดรวม ตรวจใบเสร็จที่ยังไม่ได้คำนวณใหม่</div>`:""}</div>
+ <div class="card"><b>แยกตามบัญชีที่ใช้ชำระ</b>${bars(bypm,tot)}</div><div class="card"><b>แยกตามร้านค้า (10 อันดับ)</b>${bars(bystore,tot)}</div>`);
+ $("#dp").onchange=e=>{d.p=e.target.value;run(home)};
+ if($("#dm")){$("#dm").onchange=e=>{d.m=+e.target.value;run(home)};$("#dy").onchange=e=>{d.y=+e.target.value;run(home)}}
+ if($("#df")){$("#df").onchange=e=>{d.f=e.target.value||d.f;run(home)};$("#dt").onchange=e=>{d.t=e.target.value||d.t;run(home)}}}
 
-async function list(){const rs=await q(sb.from("receipts").select("id,seller_name_raw,purchased_at,net_total,status").is("deleted_at",null).order("purchased_at",{ascending:false,nullsFirst:true}).limit(50));
- shell(`<h2>ใบเสร็จ</h2><div class="bar"><button class="p" id="sc">📷 สแกนใบเสร็จ</button><button class="s" id="nw">+ กรอกเอง</button></div><div class="card" style="margin-top:12px">${rs.map(r=>`<div class="row" data-id="${r.id}"><div>${esc(r.seller_name_raw||"(ไม่ระบุร้าน)")}<div class="mute">${r.purchased_at?new Date(r.purchased_at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"medium",timeStyle:"short"}):"ยังไม่ระบุวันที่"}</div></div><div style="text-align:right">${r.net_total==null?"-":baht(r.net_total)}<div><span class="tag ${r.status==="confirmed"?"ok":""}">${ST[r.status]||r.status}</span></div></div></div>`).join("")||"<p class=mute>ยังไม่มีใบเสร็จ กด “ใบเสร็จใหม่” เพื่อเริ่ม</p>"}</div>`);
- on("#nw",()=>form());on("#sc",()=>scan());document.querySelectorAll(".row").forEach(d=>d.onclick=()=>run(()=>form(d.dataset.id)))}
+const G={ok:["confirmed"],wip:["draft","uploaded","processing","needs_review"],bad:["voided","failed"],test:["confirmed","draft","uploaded","processing","needs_review","voided","failed"]};
+const SO=[["d_desc","วันที่ซื้อ ใหม่→เก่า"],["d_asc","วันที่ซื้อ เก่า→ใหม่"],["a_desc","ยอดเงิน มาก→น้อย"],["a_asc","ยอดเงิน น้อย→มาก"]];
+async function list(){const h=S.h||(S.h={g:"ok",f:"",t:"",pm:"",st:"",s:"",o:"d_desc"});
+ let y=sb.from("receipts").select("id,seller_name_raw,purchased_at,net_total,status,notes").is("deleted_at",null).in("status",G[h.g]);
+ if(h.f)y=y.gte("purchased_at",h.f+"T00:00:00+07:00");if(h.t)y=y.lt("purchased_at",addD(h.t,1)+"T00:00:00+07:00");
+ if(h.pm)y=y.eq("payment_method_id",h.pm);if(h.st)y=y.ilike("seller_name_raw","%"+h.st.replace(/[,()*%]/g,"")+"%");
+ if(h.s){const x=h.s.replace(/[,()*%]/g,"").trim();if(x){const it=await q(sb.from("receipt_items").select("receipt_id").ilike("raw_name","%"+x+"%").limit(500)),ids=[...new Set(it.map(i=>i.receipt_id))];
+  y=y.or(`receipt_no.ilike.*${x}*,tax_invoice_no.ilike.*${x}*${ids.length?`,id.in.(${ids.join(",")})`:""}`)}}
+ const[c,dir]=h.o.split("_");y=y.order(c==="d"?"purchased_at":"net_total",{ascending:dir==="asc",nullsFirst:false});
+ const rs=(await q(y.limit(300))).filter(r=>(r.notes==="MOCK TEST")===(h.g==="test"));
+ shell(`<h2>ใบเสร็จ</h2><div class="bar" style="margin:0 0 12px"><button class="p" id="sc">📷 สแกนใบเสร็จ</button><button class="s" id="nw">+ กรอกเอง</button></div><div class="card"><div class="g2"><label>กลุ่ม<select id="hg">${sel([["ok","ยืนยันแล้ว"],["wip","รอตรวจ/ฉบับร่าง"],["bad","ยกเลิก/ล้มเหลว"],["test","รายการทดสอบ"]],h.g)}</select></label><label>เรียงตาม<select id="ho">${sel(SO,h.o)}</select></label><label>ตั้งแต่วันที่ซื้อ<input id="hf" type="date" value="${h.f}"></label><label>ถึงวันที่ซื้อ<input id="ht" type="date" value="${h.t}"></label><label>บัญชีที่ชำระ<select id="hp"><option value="">ทั้งหมด</option>${opts(R.pms,"id","name",h.pm)}</select></label><label>ร้านค้า<input id="hs" value="${esc(h.st)}"></label></div><label>ค้นหา ชื่อสินค้า / เลขใบเสร็จ / เลขใบกำกับภาษี<input id="hq" value="${esc(h.s)}"></label><div class="bar"><button class="p" id="hgo">ค้นหา</button><button class="s" id="hrs">ล้างตัวกรอง</button></div></div>
+ <div class="mute" style="margin-bottom:8px">พบ ${rs.length} ใบ${rs.length>=300?" (แสดง 300 ใบแรก ใช้ตัวกรองเพื่อเจาะจง)":""} · ยอดรวม ${baht(sum(rs,"net_total"))}</div><div class="card">${rs.map(r=>`<div class="row" data-id="${r.id}"><div style="min-width:0;word-break:break-word">${esc(r.seller_name_raw||"(ไม่ระบุร้าน)")}<div class="mute">${r.purchased_at?th(bk(r.purchased_at).slice(0,10))+" "+bk(r.purchased_at).slice(11,16):"ยังไม่ระบุวันที่"}</div></div><div style="text-align:right">${r.net_total==null?"-":baht(r.net_total)}<div><span class="tag ${r.status==="confirmed"?"ok":""}">${ST[r.status]||r.status}</span></div></div></div>`).join("")||"<p class=mute>ไม่พบใบเสร็จตามเงื่อนไข</p>"}</div>`);
+ on("#nw",()=>form());on("#sc",()=>scan());
+ const go=()=>{h.g=$("#hg").value;h.o=$("#ho").value;h.f=$("#hf").value;h.t=$("#ht").value;h.pm=$("#hp").value;h.st=$("#hs").value.trim();h.s=$("#hq").value.trim();run(list)};
+ $("#hgo").onclick=go;$("#hg").onchange=go;$("#ho").onchange=go;$("#hrs").onclick=()=>{S.h=null;run(list)};
+ document.querySelectorAll(".row").forEach(e=>e.onclick=()=>run(()=>form(e.dataset.id)))}
+async function loadImgs(id){const e=$("#imgs");if(!e)return;try{const im=await q(sb.from("receipt_images").select("storage_path").eq("receipt_id",id).order("page_no"));
+ if(!im.length){e.remove();return}const u=await sb.storage.from("receipts").createSignedUrls(im.map(x=>x.storage_path),300);
+ e.innerHTML=(u.data||[]).filter(x=>x.signedUrl).map(x=>`<a href="${x.signedUrl}" target="_blank" rel="noopener"><img src="${x.signedUrl}" alt="ภาพใบเสร็จต้นฉบับ" style="max-width:100%;border-radius:8px;margin-bottom:8px"></a>`).join("")||"<div class=mute>ไม่พบภาพต้นฉบับ</div>"}catch(er){log("img",er.message);e.innerHTML="<div class=mute>โหลดภาพไม่ได้</div>"}}
 
 const VT=[["vat","มี VAT 7%"],["exempt","ไม่มี VAT"],["zero","VAT 0%"],["unknown","รอตรวจสอบ"]];
 const itemRow=(i={})=>`<div class="it" data-vc="${esc(i.raw_vat_code)}"><input class="n" placeholder="ชื่อสินค้า" value="${esc(i.raw_name)}"><input class="q" type="number" step="any" placeholder="จำนวน" value="${i.qty??1}"><input class="t" type="number" step="0.01" placeholder="ราคารวม" value="${i.line_total??""}"><select class="v">${VT.map(([k,l])=>`<option value="${k}"${(i.vat_type||"unknown")===k?" selected":""}>${l}</option>`).join("")}</select><select class="e"><option value="">ประเภท</option>${opts(R.types,"id","name_th",i.expense_type_id)}</select><select class="c"><option value="">หมวด</option>${opts(R.cats,"id","name",i.category_id)}</select><button type="button" class="s x">✕</button>${i.raw_vat_code?`<div class="mute vc">รหัส VAT ต้นฉบับ: <b>${esc(i.raw_vat_code)}</b>${(i.vat_type||"unknown")==="unknown"?" · รอตรวจสอบ":""}</div>`:""}</div>`;
@@ -75,8 +132,8 @@ async function settings(){shell(`<h2>ตั้งค่า</h2><div class="card"
 
 const sumHtml=r=>`จ่ายจริง <b>${baht(r.net_total)}</b> · ก่อน VAT ${baht(r.before_vat_total??r.net_total)} · VAT ${baht(r.vat_total??r.vat_amount??0)}${r.bill_discount>0?" · ส่วนลด "+baht(r.bill_discount):""}`;
 function detail(r,it){const ok=r.status==="confirmed";
- shell(`<h2>${esc(r.seller_name_raw||"ใบเสร็จ")} <span class="tag ${ok?"ok":""}">${ST[r.status]}</span></h2><div class="card"><div class="mute">${r.purchased_at?new Date(r.purchased_at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"long",timeStyle:"short"}):""}</div><div>เลขที่ ${esc(r.receipt_no||"-")} · ใบกำกับภาษี ${esc(r.tax_invoice_no||"-")}</div>${r.void_reason?`<div class="mute">เหตุผลที่ยกเลิก: ${esc(r.void_reason)}</div>`:""}</div><div class="card">${it.map(i=>`<div class="row" style="cursor:default"><div style="min-width:0;word-break:break-word">${esc(i.raw_name)}<div class="mute">${i.qty} หน่วย · ${i.vat_type==="vat"?"VAT "+(i.vat_rate??"")+"%":i.vat_type==="exempt"?"ไม่มี VAT":i.vat_type==="zero"?"VAT 0%":"รอตรวจสอบ"}${i.raw_vat_code?" · รหัส "+esc(i.raw_vat_code):""}</div></div><div style="text-align:right">${baht(i.net_amount??i.line_total)}</div></div>`).join("")}</div><div class="card">${sumHtml(r)}</div><div class="bar"><button class="s" id="bk">กลับ</button>${ok?`<button class="s" id="ro">เปิดแก้ไข</button>`:""}${r.status!=="voided"?`<button class="d" id="vd">ยกเลิกใบเสร็จ</button>`:""}</div>`);
- on("#bk",list);
+ shell(`<h2>${esc(r.seller_name_raw||"ใบเสร็จ")} <span class="tag ${ok?"ok":""}">${ST[r.status]}</span></h2><div class="card"><div class="mute">${r.purchased_at?new Date(r.purchased_at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"long",timeStyle:"short"}):""}</div><div>เลขที่ ${esc(r.receipt_no||"-")} · ใบกำกับภาษี ${esc(r.tax_invoice_no||"-")}</div>${r.void_reason?`<div class="mute">เหตุผลที่ยกเลิก: ${esc(r.void_reason)}</div>`:""}</div><div class="card">${it.map(i=>`<div class="row" style="cursor:default"><div style="min-width:0;word-break:break-word">${esc(i.raw_name)}<div class="mute">${i.qty} หน่วย · ${i.vat_type==="vat"?"VAT "+(i.vat_rate??"")+"%":i.vat_type==="exempt"?"ไม่มี VAT":i.vat_type==="zero"?"VAT 0%":"รอตรวจสอบ"}${i.raw_vat_code?" · รหัส "+esc(i.raw_vat_code):""}</div></div><div style="text-align:right">${baht(i.net_amount??i.line_total)}</div></div>`).join("")}</div><div class="card">${sumHtml(r)}</div><div class="card" id="imgs"><div class="mute">กำลังโหลดภาพต้นฉบับ…</div></div><div class="bar"><button class="s" id="bk">กลับ</button>${ok?`<button class="s" id="ro">เปิดแก้ไข</button>`:""}${r.status!=="voided"?`<button class="d" id="vd">ยกเลิกใบเสร็จ</button>`:""}</div>`);
+ on("#bk",list);loadImgs(r.id);
  on("#ro",async()=>{const m=window.prompt("เหตุผลที่เปิดแก้ไข");if(!m)return;await q(sb.rpc("reopen_receipt",{p_receipt_id:r.id,p_reason:m}));await form(r.id)});
  on("#vd",async()=>{const m=window.prompt("เหตุผลที่ยกเลิก");if(!m)return;await q(sb.rpc("void_receipt",{p_receipt_id:r.id,p_reason:m}));toast("ยกเลิกแล้ว");await list()})}
 async function aiCost(){const s=await q(sb.rpc("get_ai_cost_status",{p_workspace_id:S.ws}));const e=$("#aic");if(e)e.innerHTML=`ใช้แล้ว ${baht(s.spent_thb)} จากงบ ${baht(s.budget_thb)} (${s.pct}%)${s.pct>=100?" — เต็มแล้ว":s.pct>=s.warn_pct?" ⚠ ใกล้เต็ม":""}`;return s}
