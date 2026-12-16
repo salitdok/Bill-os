@@ -1,4 +1,6 @@
-import {CONFIG as C} from "./config.js?v=0.7.0";
+import {CONFIG as C} from "./config.js?v=0.8.0";
+import {GROUPS} from "./qty.js?v=0.8.0";
+import {buildModel,normKey} from "./pv.js?v=0.8.0";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -35,7 +37,7 @@ const dOf=t=>t==="home"&&S.d?{...S.d}:undefined;
 async function go(t){S.tab=t;snap();if(history.state&&history.state.v===t)history.replaceState({v:t,d:dOf(t)},"");else history.pushState({v:t,d:dOf(t)},"");await render({v:t})}
 async function push(d){snap();history.pushState(d,"");await render(d)}
 const back=async()=>{if(history.length>1)history.back();else await go("home")};
-const V={home:()=>home(),list:()=>list(),set:()=>settings(),rl:d=>recList(d),cat:d=>catView(d),recon:d=>reconView(d),rcpt:d=>form(d.id)};
+const V={home:()=>home(),list:()=>list(),set:()=>settings(),rl:d=>recList(d),cat:d=>catView(d),recon:d=>reconView(d),rcpt:d=>form(d.id),pvp:d=>pvProd(d)};
 async function render(d){if(!V[d.v])d={v:"home"};S.v=d;if(["home","list","set"].includes(d.v))S.tab=d.v;
  try{await V[d.v](d)}catch(e){log("view",e);errView(e,()=>render(d))}}
 function errView(e,retry){shell(`<h2>เปิดหน้านี้ไม่ได้</h2><div class="card"><pre>${esc(msg(e))}</pre><div class="bar"><button class="p" id="rt">ลองใหม่</button><button class="s" id="eb">กลับ</button></div></div>`);$("#rt").onclick=()=>run(retry);$("#eb").onclick=()=>run(back)}
@@ -67,7 +69,7 @@ async function rcv(f,t,sel){if(!/\bid\b/.test(sel))sel+=",id";if(!/\bnotes\b/.te
 async function lns(f,t){let a=[],i=0;for(;;){let y=sb.from("v_spend_lines").select("receipt_id,item_id,split_id,purchase_date,category_id,amount_paid").order("item_id").order("split_id",{nullsFirst:true});
  if(f)y=y.gte("purchase_date",f);if(t)y=y.lte("purchase_date",t);const r=await q(y.range(i,i+999));a=a.concat(r);if(r.length<1000)break;i+=1000}
  const u=uniq(a,x=>x.item_id+"|"+(x.split_id??""));if(u.length!==a.length)log("dup","spend lines de-duplicated: "+(a.length-u.length));return u}
-async function fetchIn(tb,cols,ids){const ch=[];for(let i=0;i<ids.length;i+=80)ch.push(ids.slice(i,i+80));return(await Promise.all(ch.map(c=>q(sb.from(tb).select(cols).in("id",c))))).flat()}
+async function fetchIn(tb,cols,ids,col="id"){const ch=[];for(let i=0;i<ids.length;i+=80)ch.push(ids.slice(i,i+80));return(await Promise.all(ch.map(c=>q(sb.from(tb).select(cols).in(col,c))))).flat()}
 const sel=(o,v)=>o.map(([k,l])=>`<option value="${k}"${String(k)===String(v)?" selected":""}>${l}</option>`).join("");
 const PR=[["today","วันนี้"],["yesterday","เมื่อวาน"],["week","สัปดาห์นี้"],["month","เดือนนี้"],["lastmonth","เดือนที่แล้ว"],["year","ปีนี้"],["ym","เลือกเดือนและปี"],["custom","กำหนดช่วงเอง"],["all","ทั้งหมด"]];
 const sum=(a,k)=>a.reduce((s,x)=>s+Number(x[k]||0),0);
@@ -144,7 +146,7 @@ async function recList(d){shell(hdr(d.title,esc(perTx(d))+(d.sub?" · "+esc(d.su
  wireBack();rowW()}
 
 /* ---- drill-down: items of one category ---- */
-async function catView(d){const sub=esc(perTx(d));shell(hdr("หมวด: "+d.name,sub)+skel());wireBack();const my=TOK;let ls,its,rcs,mine;
+async function catView(d){if(d.tab==="pv")return pvView(d);const sub=esc(perTx(d));shell(hdr("หมวด: "+d.name,sub)+catTabs(d)+skel());wireBack();tabsW(d);const my=TOK;let ls,its,rcs,mine;
  try{ls=await lns(d.f,d.t);mine=ls.filter(x=>(x.category_id||"")===d.cat);
   [its,rcs]=await Promise.all([fetchIn("receipt_items","id,raw_name",[...new Set(mine.map(x=>x.item_id))]),fetchIn("receipts","id,seller_name_raw,purchased_at,receipt_no,net_total",[...new Set(mine.map(x=>x.receipt_id))])])}catch(e){log("cat",e);return errView(e,()=>catView(d))}
  if(my!==TOK)return;
@@ -155,8 +157,109 @@ async function catView(d){const sub=esc(perTx(d));shell(hdr("หมวด: "+d.n
  const tot=sumC(mine,x=>x.amount_paid),nr=new Set(mine.map(x=>x.receipt_id)).size;
  const chk=d.exp==null?"":cents(d.exp)===cents(tot)?`<div class="okl">✓ ตรงกับยอดหมวดบน Dashboard (${baht(d.exp)})</div>`:`<div class="warn">⚠ ไม่ตรงกับ Dashboard (Dashboard ${baht(d.exp)} · รายการรวม ${baht(tot)} · ส่วนต่าง ${baht((cents(tot)-cents(d.exp))/100)}) ข้อมูลอาจเปลี่ยนหลังเปิด Dashboard ให้กลับไปเปิดใหม่</div>`;
  const bw=bad.length?`<div class="warn"><b>⚠ ใบเสร็จ ${bad.length} ใบในหมวดนี้ ยอดรวมรายการไม่ตรงกับยอดใบเสร็จ (ระบบไม่ปรับยอดให้อัตโนมัติ)</b>${bad.map(id=>{const r=rm[id],l=(L[id]||0)/100;return `<div class="row tap" role="button" tabindex="0" data-rid="${id}"><div style="min-width:0;word-break:break-word">${esc(r.seller_name_raw||"(ไม่ระบุร้าน)")}<div class="mute">${th(bk(r.purchased_at).slice(0,10))} · ใบเสร็จ ${baht(r.net_total)} · รายการรวม ${baht(l)}</div></div><div style="text-align:right;white-space:nowrap">ส่วนต่าง ${baht(l-Number(r.net_total||0))}<span class="chev">›</span></div></div>`}).join("")}</div>`:"";
- shell(hdr("หมวด: "+d.name,sub)+`<div class="card"><b>${mine.length} รายการ</b> จาก ${nr} ใบเสร็จ · รวม <b>${baht(tot)}</b>${chk}</div>${bw}`+(mine.length?`<div class="card">${mine.map(x=>{const r=rm[x.receipt_id]||{},it=im[x.item_id];return `<div class="row tap" role="button" tabindex="0" data-rid="${x.receipt_id}"><div style="min-width:0;word-break:break-word">${esc(it?.raw_name||"(ไม่พบชื่อสินค้า)")}${x.split_id?' <span class="tag">แบ่งรายการ</span>':""}<div class="mute">${th(String(x.purchase_date).slice(0,10))} · ${esc(r.seller_name_raw||"ไม่ระบุร้าน")}${r.receipt_no?" · เลขที่ "+esc(r.receipt_no):""}${badS.has(x.receipt_id)?" · ⚠ ยอดใบเสร็จไม่ตรง":""}</div></div><div style="text-align:right;white-space:nowrap">${baht(x.amount_paid)}<span class="chev">›</span></div></div>`}).join("")}</div>`:`<div class="card"><p class="mute">ไม่มีรายการในหมวดนี้ในช่วงเวลาที่เลือก</p></div>`));
- wireBack();rowW()}
+ shell(hdr("หมวด: "+d.name,sub)+catTabs(d)+`<div class="card"><b>${mine.length} รายการ</b> จาก ${nr} ใบเสร็จ · รวม <b>${baht(tot)}</b>${chk}</div>${bw}`+(mine.length?`<div class="card">${mine.map(x=>{const r=rm[x.receipt_id]||{},it=im[x.item_id];return `<div class="row tap" role="button" tabindex="0" data-rid="${x.receipt_id}"><div style="min-width:0;word-break:break-word">${esc(it?.raw_name||"(ไม่พบชื่อสินค้า)")}${x.split_id?' <span class="tag">แบ่งรายการ</span>':""}<div class="mute">${th(String(x.purchase_date).slice(0,10))} · ${esc(r.seller_name_raw||"ไม่ระบุร้าน")}${r.receipt_no?" · เลขที่ "+esc(r.receipt_no):""}${badS.has(x.receipt_id)?" · ⚠ ยอดใบเสร็จไม่ตรง":""}</div></div><div style="text-align:right;white-space:nowrap">${baht(x.amount_paid)}<span class="chev">›</span></div></div>`}).join("")}</div>`:`<div class="card"><p class="mute">ไม่มีรายการในหมวดนี้ในช่วงเวลาที่เลือก</p></div>`));
+ wireBack();tabsW(d);rowW()}
+
+/* ================= v0.8.0 Purchase Volume Analytics ================= */
+const fmtN=x=>Number(x||0).toLocaleString("th-TH",{maximumFractionDigits:3});
+const pct=(a,b)=>b>0?Math.round(a/b*100):0;
+const LBL=["ชิ้น","ใบ","ฟอง","แผ่น","ขวด","ถุง","ซอง","แพ็ค","กล่อง"];
+const catTabs=d=>`<div class="tabs"><button data-tab="items" class="${d.tab==="pv"?"":"on"}">รายการจัดซื้อ</button><button data-tab="pv" class="${d.tab==="pv"?"on":""}">ปริมาณจัดซื้อ</button></div>`;
+const tabsW=d=>document.querySelectorAll(".tabs [data-tab]").forEach(b=>b.onclick=()=>{const nd={...d};if(b.dataset.tab==="pv")nd.tab="pv";else delete nd.tab;try{history.replaceState({...nd},"")}catch(e){}run(()=>render(nd))});
+const qtyTxt=q=>q?[q.weight_kg!=null?fmtN(q.weight_kg)+" กก.":"",q.volume_l!=null?fmtN(q.volume_l)+" ลิตร":"",q.pieces!=null?fmtN(q.pieces)+" "+(q.piece_label||"ชิ้น"):""].filter(Boolean).join(" + "):"";
+const sumTxt=(w,v,p)=>[w>0?fmtN(w)+" กก.":"",v>0?fmtN(v)+" ลิตร":"",...Object.entries(p||{}).map(([k,x])=>fmtN(x)+" "+k)].filter(Boolean).join(" · ")||"–";
+const ST2={auto:["ระบบอ่านอัตโนมัติ","t-auto"],confirmed:["ผู้ใช้ยืนยันแล้ว","ok"],pending:["รอตรวจสอบ","t-pend"],excluded:["ไม่นับ",""]};
+const stTag=s=>`<span class="tag ${ST2[s][1]}">${ST2[s][0]}</span>`;
+const needMig=e=>/receipt_item_quantities|ingredient_group|PGRST20|schema cache|does not exist/i.test(e?.message||"");
+async function pvLoad(d){const ls=await lns(d.f,d.t),mine=ls.filter(x=>(x.category_id||"")===d.cat),iids=[...new Set(mine.map(x=>x.item_id))],rids=[...new Set(mine.map(x=>x.receipt_id))];
+ const[items,receipts,overlays,aliases,products,units]=await Promise.all([fetchIn("receipt_items","id,receipt_id,raw_name,qty,size_text",iids),fetchIn("receipts","id,seller_name_raw,receipt_no",rids),
+  fetchIn("receipt_item_quantities","id,receipt_item_id,receipt_id,status,weight_kg,volume_l,pieces,piece_label,source,basis,note",iids,"receipt_item_id"),
+  q(sb.from("product_aliases").select("id,product_id,alias_text,pack_qty,pack_unit_id,status").limit(1000)),
+  q(sb.from("products").select("id,name,ingredient_group,base_unit_id").is("deleted_at",null).limit(1000)),
+  q(sb.from("units").select("id,code,kind,name_th").is("deleted_at",null))]);
+ return{mine,units,products,aliases,model:buildModel({lines:mine,items,receipts,overlays,aliases,products,units})}}
+async function pvLoadSafe(d){try{return await pvLoad(d)}catch(e){log("pv",e);throw needMig(e)?new Error("ยังไม่ได้รัน migration 012 (ปริมาณจัดซื้อ) ใน Supabase หรือโครงสร้างไม่ตรง ("+(e.message||"")+")"):e}}
+const reload=async()=>{const y=window.scrollY;await render(S.v);window.scrollTo(0,y)};
+const upsertQ=async rows=>{for(let i=0;i<rows.length;i+=100)await q(sb.from("receipt_item_quantities").upsert(rows.slice(i,i+100),{onConflict:"receipt_item_id"}))};
+const rowOf=(rec,v)=>({workspace_id:S.ws,receipt_id:rec.receipt_id,receipt_item_id:rec.item_id,status:"confirmed",weight_kg:v.weight_kg??null,volume_l:v.volume_l??null,pieces:v.pieces??null,piece_label:v.pieces!=null?(v.piece_label||"ชิ้น"):null,source:v.source,basis:v.basis||null,auto_snapshot:rec.auto||null,note:v.note||null});
+async function confirmAuto(recs,label){const a=recs.filter(r=>r.state==="auto");if(!a.length)return toast("ไม่มีรายการที่ระบบอ่านอัตโนมัติ");
+ if(!window.confirm(`ยืนยันปริมาณ ${a.length} รายการ${label?" ของ "+label:""} ตามที่ระบบอ่านได้?\nค่าจะถูกบันทึกเป็น "ผู้ใช้ยืนยันแล้ว" แยกจากข้อมูลใบเสร็จต้นฉบับ (ไม่แก้ยอดเงิน/VAT/ส่วนลด)`))return;
+ await upsertQ(a.map(r=>rowOf(r,{...r.q,source:"auto_confirmed",basis:r.basis})));toast(`ยืนยันแล้ว ${a.length} รายการ`);await reload()}
+function covCard(m,tot,exp){const T=m.totals;const chk=exp==null?"":cents(exp)===cents(tot)?`<div class="okl">✓ มูลค่ารวม ${baht(tot)} ตรงกับยอดหมวดบน Dashboard</div>`:`<div class="warn">⚠ มูลค่ารวมไม่ตรง Dashboard (${baht(exp)} / ${baht(tot)}) ข้อมูลอาจเปลี่ยน ให้กลับไปเปิดใหม่</div>`;
+ return `<div class="card"><b>ปริมาณจัดซื้อ</b> <span class="mute">ไม่ใช่ปริมาณการใช้จริงหรือสต็อกคงเหลือ</span>
+ <div class="g2 pvs"><div><div class="mute">น้ำหนักที่ซื้อรวม</div><div class="big2">${fmtN(T.weight)} <small>กก.</small></div></div><div><div class="mute">ปริมาตรที่ซื้อรวม</div><div class="big2">${fmtN(T.volume)} <small>ลิตร</small></div></div></div>
+ <div class="mute">จำนวนสินค้าแยกตามหน่วย</div><div>${Object.keys(T.pieces).length?Object.entries(T.pieces).map(([k,v])=>`<span class="tag">${fmtN(v)} ${esc(k)}</span>`).join(" "):"<span class=mute>–</span>"}</div>
+ <div class="cov"><div class="mute" style="margin-top:10px">ความครอบคลุมของข้อมูลปริมาณ</div><div class="bb"><i style="width:${pct(T.knownC,T.amountC)}%"></i></div>
+ <div>ทราบปริมาณ <b>${T.nKnown}</b> จาก ${T.nItems} รายการ (${pct(T.nKnown,T.nItems)}%) · มูลค่า <b>${baht(T.knownC/100)}</b> จาก ${baht(T.amountC/100)} (${pct(T.knownC,T.amountC)}%)</div>
+ <div class="mute">ระบบอ่านอัตโนมัติ ${T.auto} · ผู้ใช้ยืนยันแล้ว ${T.confirmed} · <b>รอตรวจสอบ ${T.pending}</b> · ไม่นับ ${T.excluded}</div>
+ ${T.pending?`<div class="warn">ปริมาณรวมคิดจากรายการที่ทราบปริมาณเท่านั้น ยังมี ${T.pending} รายการ (${baht(m.items.filter(r=>r.state==="pending").reduce((s,r)=>s+r.amountC,0)/100)}) ที่ยังไม่ทราบปริมาณ ไม่ได้นับเป็นศูนย์</div>`:""}</div>${chk}
+ ${T.auto?`<div class="bar"><button class="p" id="cfa">ยืนยันที่ระบบอ่านอัตโนมัติทั้งหมด (${T.auto})</button></div>`:""}</div>`}
+async function pvView(d){const sub=esc(perTx(d)),head=hdr("หมวด: "+d.name,sub)+catTabs(d);shell(head+skel());wireBack();tabsW(d);const my=TOK;let r;
+ try{r=await pvLoadSafe(d)}catch(e){return errView(e,()=>pvView(d))}
+ if(my!==TOK)return;S.pvr={d,r};drawPv()}
+function drawPv(){const{d,r}=S.pvr,m=r.model,open=S.pvOpen||(S.pvOpen={}),tot=sumC(r.mine,x=>x.amount_paid),A=[],ai=x=>A.push(x)-1;
+ const g=m.groups.map(G=>{const o=!!open[G.name];return `<div class="card grp"><div class="tap li gtog" role="button" tabindex="0" data-g="${esc(G.name)}"><div class="lr"><span class="ll"><b>${esc(G.name)}</b> <span class="mute">${G.products.length} สินค้า</span></span><b>${baht(G.amountC/100)}</b><span class="chev">${o?"⌄":"›"}</span></div><div class="mute">${esc(sumTxt(G.weight,G.volume,G.pieces))}${G.pending?` · <span class="t-pend-txt">รอตรวจสอบ ${G.pending}</span>`:""}</div></div>
+ ${o?G.products.map(p=>{const k=ai({v:"pvp",f:d.f,t:d.t,cat:d.cat,name:d.name,exp:d.exp,key:p.key});return `<div class="tap li prow" role="button" tabindex="0" data-a="${k}"><div class="lr"><span class="ll">${esc(p.name)}${p.mapped?"":' <span class="tag">ยังไม่จัดกลุ่ม</span>'}</span><b>${baht(p.amountC/100)}</b><span class="chev">›</span></div><div class="mute">${esc(sumTxt(p.weight,p.volume,p.pieces))} · ซื้อ ${p.nReceipts} ครั้ง${p.avgKg!=null?" · เฉลี่ย "+baht(p.avgKg)+"/กก.":""}${p.avgL!=null?" · เฉลี่ย "+baht(p.avgL)+"/ลิตร":""}${Object.entries(p.avgPc).map(([k2,v])=>" · "+baht(v)+"/"+esc(k2)).join("")}${p.counts.pending?` · <span class="t-pend-txt">รอตรวจสอบ ${p.counts.pending}</span>`:""}</div></div>`}).join("")+(G.auto?`<div class="bar"><button class="s gca" data-g="${esc(G.name)}">ยืนยันที่ระบบอ่านในกลุ่มนี้ (${G.auto})</button></div>`:""):""}</div>`}).join("");
+ shell(hdr("หมวด: "+d.name,esc(perTx(d)))+catTabs(d)+covCard(m,tot,d.exp)+(m.groups.length?`<div class="mute" style="margin:6px 0">กลุ่มวัตถุดิบ (แตะเพื่อขยาย) · ระบบเดากลุ่มจากชื่อ ยืนยันกลุ่มเองได้ในหน้าสินค้า</div>${g}`:`<div class="card"><p class="mute">ไม่มีรายการในหมวดนี้ในช่วงเวลาที่เลือก</p></div>`));
+ wireBack();tabsW(d);tapW(A);const cf=$("#cfa");if(cf)cf.onclick=()=>run(()=>confirmAuto(m.items,"หมวดนี้"));
+ document.querySelectorAll(".gtog").forEach(e=>{const fn=()=>{const y=window.scrollY;open[e.dataset.g]=!open[e.dataset.g];drawPv();window.scrollTo(0,y)};e.onclick=fn;e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();fn()}}});
+ document.querySelectorAll(".gca").forEach(b=>b.onclick=()=>run(()=>confirmAuto(m.groups.find(x=>x.name===b.dataset.g).products.flatMap(p=>p.items),b.dataset.g)))}
+
+/* ---- product page: purchase history ---- */
+async function pvProd(d){const sub=esc(perTx(d));shell(hdr("สินค้า",sub)+skel());wireBack();const my=TOK;let r;
+ try{r=await pvLoadSafe(d)}catch(e){return errView(e,()=>pvProd(d))}
+ if(my!==TOK)return;S.pvr={d,r};const p=r.model.products.find(x=>x.key===d.key);
+ if(!p){shell(hdr("ไม่พบสินค้า",sub)+`<div class="card"><p class="mute">ไม่พบสินค้านี้ในช่วงเวลาที่เลือก (อาจถูกเปลี่ยนการจัดกลุ่ม) กลับไปเลือกใหม่ที่หน้าปริมาณจัดซื้อ</p></div>`);return wireBack()}
+ const kn=p.items.filter(i=>i.state==="auto"||i.state==="confirmed").length;
+ shell(hdr(p.name,sub)+`<div class="card"><div class="mute">กลุ่มวัตถุดิบ: <b>${esc(p.group)}</b> ${p.mapped?'<span class="tag ok">ผู้ใช้ยืนยันแล้ว</span>':'<span class="tag t-auto">ระบบเดา</span>'}</div>
+ <div class="g2 pvs"><div><div class="mute">ปริมาณจัดซื้อรวม</div><div class="big2">${esc(sumTxt(p.weight,p.volume,p.pieces))}</div></div><div><div class="mute">มูลค่ารวม</div><div class="big2">${baht(p.amountC/100)}</div></div></div>
+ <div>ซื้อ <b>${p.nReceipts}</b> ครั้ง · ทราบปริมาณ ${kn} จาก ${p.items.length} รายการ (มูลค่า ${baht(p.knownC/100)})</div>
+ <div>ราคาเฉลี่ยถ่วงน้ำหนัก: ${[p.avgKg!=null?`<b>${baht(p.avgKg)}</b>/กก.`:"",p.avgL!=null?`<b>${baht(p.avgL)}</b>/ลิตร`:"",...Object.entries(p.avgPc).map(([k,v])=>`<b>${baht(v)}</b>/${esc(k)}`)].filter(Boolean).join(" · ")||'<span class="mute">ยังคำนวณไม่ได้ (ไม่มีรายการที่ทราบปริมาณ)</span>'}</div>
+ <div class="mute">คำนวณจากมูลค่าและปริมาณของรายการชุดเดียวกันที่ทราบปริมาณเท่านั้น</div>
+ <div class="bar"><button class="s" id="mp">จัดกลุ่ม / ตั้งชื่อสินค้า</button>${p.counts.auto?`<button class="p" id="cfp">ยืนยันที่ระบบอ่าน (${p.counts.auto})</button>`:""}</div></div>
+ <div class="card"><b>ประวัติการซื้อ</b>${p.items.map((i,k)=>`<div class="row tap" role="button" tabindex="0" data-rid="${i.receipt_id}" style="flex-wrap:wrap"><div style="min-width:0;word-break:break-word;flex:1"><div>${esc(i.name)}</div><div class="mute">${th(i.date)} · ${esc(i.seller||"ไม่ระบุร้าน")}${i.receipt_no?" · เลขที่ "+esc(i.receipt_no):""} · จำนวนซื้อ ${i.qty==null?"–":fmtN(i.qty)}</div>
+ <div>${stTag(i.state)} ${i.q?`<b>${esc(qtyTxt(i.q))}</b>`:""}${i.q&&i.q.weight_kg>0?` <span class="mute">${baht(i.amountC/100/i.q.weight_kg)}/กก.</span>`:""}${i.q&&i.q.volume_l>0?` <span class="mute">${baht(i.amountC/100/i.q.volume_l)}/ลิตร</span>`:""}${i.q&&i.q.pieces>0&&i.q.weight_kg==null&&i.q.volume_l==null?` <span class="mute">${baht(i.amountC/100/i.q.pieces)}/${esc(i.q.piece_label||"ชิ้น")}</span>`:""}</div>
+ ${i.state==="pending"?`<div class="mute t-pend-txt">${esc(i.reason||"")}</div>`:""}${i.suggest?`<div class="mute">ข้อเสนอจากขนาดบรรจุที่เคยยืนยัน: <b>${esc(qtyTxt(i.suggest))}</b> (ยังไม่นับ จนกว่าจะกดใช้)</div>`:""}${i.basis&&i.state!=="pending"?`<div class="mute">ที่มา: ${esc(i.basis)}</div>`:""}</div>
+ <div style="text-align:right;white-space:nowrap">${baht(i.amountC/100)}<span class="chev">›</span><div><button class="s sm ed" data-k="${k}">${i.state==="pending"?"ระบุปริมาณ":"แก้"}</button>${i.suggest?` <button class="p sm us" data-k="${k}">ใช้ค่านี้</button>`:""}</div></div></div>`).join("")}</div>`);
+ wireBack();rowW();
+ document.querySelectorAll(".ed").forEach(b=>b.onclick=e=>{e.stopPropagation();editSheet(p.items[+b.dataset.k],r)});
+ document.querySelectorAll(".us").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=p.items[+b.dataset.k];run(async()=>{await upsertQ([rowOf(i,{...i.suggest,source:"pack_suggestion",basis:"จากขนาดบรรจุที่ผู้ใช้เคยยืนยัน"})]);toast("บันทึกแล้ว");await reload()})});
+ $("#mp").onclick=()=>mapSheet(p,r);const cf=$("#cfp");if(cf)cf.onclick=()=>run(()=>confirmAuto(p.items,p.name))}
+function editSheet(rec,r){const v=rec.q||rec.suggest||{},ov=rec.overlay;
+ sheet(`<b>${esc(rec.name)}</b><div class="mute">${th(rec.date)} · ${esc(rec.seller)} · จำนวนซื้อในใบเสร็จ ${rec.qty==null?"–":fmtN(rec.qty)} · ยอด ${baht(rec.amountC/100)}</div>
+ <div class="mute">ระบบอ่านได้: ${rec.auto&&rec.auto.status==="auto"?esc(qtyTxt(rec.auto))+" ("+esc(rec.auto.basis)+")":"ไม่ได้ — "+esc(rec.auto?.reason||"")}</div>
+ <div class="g2"><label>น้ำหนัก (กก.)<input id="qw" type="number" step="0.001" min="0" inputmode="decimal" value="${v.weight_kg??""}"></label><label>ปริมาตร (ลิตร)<input id="qv" type="number" step="0.001" min="0" inputmode="decimal" value="${v.volume_l??""}"></label>
+ <label>จำนวน (ชิ้น/ใบ ฯลฯ)<input id="qp" type="number" step="1" min="0" inputmode="decimal" value="${v.pieces??""}"></label><label>หน่วยนับ<select id="ql">${LBL.map(x=>`<option${(v.piece_label||"ชิ้น")===x?" selected":""}>${x}</option>`).join("")}</select></label></div>
+ <label>หมายเหตุ (เช่น ตรวจจากใบเสร็จต้นฉบับ)<input id="qn" value="${esc(ov?.note||"")}"></label>
+ ${Number.isInteger(rec.qty)&&rec.qty>0?`<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input id="qpk" type="checkbox"> จำขนาดบรรจุนี้ไว้กับชื่อสินค้านี้ (ใช้เป็นข้อเสนอครั้งต่อไป ไม่เปลี่ยนข้อมูลในอดีต)</label>`:""}
+ <div class="bar"><button class="p" id="qs">บันทึก</button><button class="s" id="qe">ไม่นับรายการนี้</button>${ov?`<button class="s" id="qr">ล้างค่าที่ยืนยัน</button>`:""}<button class="s" id="qx">ปิด</button></div>`,el=>{
+  const g=s=>el.querySelector(s);g("#qx").onclick=closeSheet;
+  g("#qs").onclick=()=>run(async()=>{const nv=x=>{const t=g(x).value.trim();if(t==="")return null;const n=Math.round(+t*1000)/1000;if(!(n>0))throw new Error("ปริมาณต้องมากกว่า 0");return n};
+   const w=nv("#qw"),vl=nv("#qv"),pc=nv("#qp");if(w==null&&vl==null&&pc==null)throw new Error("กรอกปริมาณอย่างน้อย 1 ชนิด หรือกด ไม่นับรายการนี้");
+   const a=rec.auto&&rec.auto.status==="auto"?rec.auto:null,same=a&&(a.weight_kg??null)===w&&(a.volume_l??null)===vl&&(a.pieces??null)===pc;
+   await upsertQ([rowOf(rec,{weight_kg:w,volume_l:vl,pieces:pc,piece_label:g("#ql").value,source:same?"auto_confirmed":"user_entered",basis:same?rec.auto.basis:"ผู้ใช้ระบุ",note:g("#qn").value.trim()})]);
+   const pk=g("#qpk");if(pk&&pk.checked){const one=[w,vl,pc].filter(x=>x!=null).length===1;if(!one)throw new Error("จำขนาดบรรจุได้เมื่อระบุปริมาณเพียงชนิดเดียว");
+    const code=w!=null?"kg":vl!=null?"l":"pcs",u=r.units.find(x=>x.code===code),val=(w??vl??pc)/rec.qty;await saveMapping({name:rec.product.name,group:rec.product.group,variants:[rec.name],pack:{pack_qty:Math.round(val*1000)/1000,pack_unit_id:u?.id},r,silent:true})}
+   closeSheet();toast("บันทึกแล้ว");await reload()});
+  g("#qe").onclick=()=>run(async()=>{await q(sb.from("receipt_item_quantities").upsert({workspace_id:S.ws,receipt_id:rec.receipt_id,receipt_item_id:rec.item_id,status:"excluded",source:"user_entered",basis:"ผู้ใช้ระบุว่าไม่นับ",auto_snapshot:rec.auto||null,note:g("#qn").value.trim()||null},{onConflict:"receipt_item_id"}));closeSheet();toast("ไม่นับรายการนี้แล้ว");await reload()});
+  const rr=g("#qr");if(rr)rr.onclick=()=>run(async()=>{if(!window.confirm("ล้างค่าที่ยืนยันไว้ แล้วกลับไปใช้ค่าที่ระบบอ่านจากชื่อสินค้า?"))return;await q(sb.from("receipt_item_quantities").delete().eq("receipt_item_id",rec.item_id));closeSheet();toast("ล้างแล้ว");await reload()})})}
+/* ---- Product Master mapping (uses existing products + product_aliases; never rewrites past quantities) ---- */
+async function saveMapping({name,group,variants,pack,r,silent}){name=String(name||"").trim();if(!name)throw new Error("กรอกชื่อสินค้ามาตรฐาน");
+ let pr=r.products.find(x=>x.name.trim().toLowerCase()===name.toLowerCase());
+ if(pr){const cnt=r.aliases.filter(a=>a.product_id===pr.id&&a.status==="confirmed").length;
+  if(!silent&&!window.confirm(`มีสินค้า "${pr.name}" อยู่แล้ว (กลุ่ม ${pr.ingredient_group||"ยังไม่กำหนด"}, ${cnt} ชื่อที่ยืนยัน)\nต้องการรวมชื่อที่เลือกเข้ากับสินค้านี้ใช่หรือไม่?`))return false;
+  if(group&&pr.ingredient_group!==group&&!silent){if(window.confirm(`เปลี่ยนกลุ่มของ "${pr.name}" จาก ${pr.ingredient_group||"ยังไม่กำหนด"} เป็น ${group}?`))await q(sb.from("products").update({ingredient_group:group}).eq("id",pr.id))}}
+ else{const u=r.units.find(x=>x.code==="kg");pr=await q(sb.from("products").insert({workspace_id:S.ws,name,product_type:"food",ingredient_group:group||null,base_unit_id:u?.id||null}).select("id,name,ingredient_group,base_unit_id").single())}
+ for(const raw of variants){const key=normKey(raw),ex=r.aliases.find(a=>a.alias_text&&normKey(a.alias_text)===key),row={product_id:pr.id,status:"confirmed",...(pack?{pack_qty:pack.pack_qty,pack_unit_id:pack.pack_unit_id||null}:{})};
+  if(ex)await q(sb.from("product_aliases").update(row).eq("id",ex.id));else await q(sb.from("product_aliases").insert({workspace_id:S.ws,alias_text:String(raw).slice(0,300),...row}))}
+ return pr}
+function mapSheet(p,r){const vs=[...new Map(p.items.map(i=>[normKey(i.name),i.name])).values()];
+ sheet(`<b>จัดกลุ่ม / ตั้งชื่อสินค้า</b><div class="mute">บันทึกเป็นข้อมูลสินค้า (Product Master) ใช้กับชื่อที่คุณเลือกเท่านั้น ไม่รวมสินค้าอื่นอัตโนมัติ และไม่เปลี่ยนปริมาณหรือยอดเงินในอดีต ถ้าต้องการรวมชื่อต่างกันเป็นสินค้าเดียว ให้พิมพ์ชื่อมาตรฐานเดียวกัน</div>
+ <label>ชื่อสินค้ามาตรฐาน<input id="mn" value="${esc(p.name)}"></label><label>กลุ่มวัตถุดิบ<select id="mg">${GROUPS.map(x=>`<option${x===p.group?" selected":""}>${esc(x)}</option>`).join("")}</select></label>
+ <div class="mute">ชื่อในใบเสร็จที่จะผูกกับสินค้านี้</div>${vs.map((v,k)=>`<label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:4px 0"><input type="checkbox" class="mv" data-k="${k}" checked> ${esc(v)}</label>`).join("")}
+ <div class="bar"><button class="p" id="ms">บันทึก</button><button class="s" id="mx">ปิด</button></div>`,el=>{el.querySelector("#mx").onclick=closeSheet;
+  el.querySelector("#ms").onclick=()=>run(async()=>{const sel2=[...el.querySelectorAll(".mv")].filter(x=>x.checked).map(x=>vs[+x.dataset.k]);if(!sel2.length)throw new Error("เลือกอย่างน้อย 1 ชื่อ");
+   const pr=await saveMapping({name:el.querySelector("#mn").value,group:el.querySelector("#mg").value,variants:sel2,r});if(!pr)return;closeSheet();toast("บันทึกแล้ว");const nd={...S.v,key:"p:"+pr.id};try{history.replaceState({...nd},"")}catch(e){}const y=window.scrollY;await render(nd);window.scrollTo(0,y)})})}
 
 /* ---- reconciliation: receipts whose lines != receipt total (display only, no auto-fix) ---- */
 async function reconView(d){shell(hdr("ใบเสร็จที่ยอดไม่ตรง",esc(perTx(d)))+skel());wireBack();const my=TOK;let rs,ls,rc,ex=[];

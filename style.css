@@ -41,3 +41,11 @@ select,input{max-width:100%}
 .sh.open .shp{transform:none}.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
 .sk{height:14px;border-radius:6px;background:var(--line);margin:12px 0;animation:pl 1.2s infinite ease-in-out}@keyframes pl{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.shp{transition:none}.sk{animation:none}}
+
+/* ---- v0.8.0 purchase volume ---- */
+.tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}.tabs button{flex:1;background:none;border:0;color:var(--mute);font:inherit;min-height:44px;padding:0 8px;border-bottom:2px solid transparent}.tabs button.on{color:var(--ink);border-bottom-color:var(--ac);font-weight:600}
+.big2{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;word-break:break-word}.big2 small{font-size:14px;font-weight:400;color:var(--mute)}.pvs{margin:10px 0 6px}
+.t-pend{color:var(--bad);border-color:var(--bad)}.t-auto{color:#b7791f;border-color:#b7791f}.t-pend-txt{color:var(--bad)}
+@media(prefers-color-scheme:dark){.t-auto{color:#f5b942;border-color:#f5b942}}
+button.sm{min-height:36px;padding:0 10px;font-size:14px;margin-top:6px}.grp{padding:8px 14px}.prow{margin-left:12px;border-top:1px solid var(--line);border-radius:0}
+.shp{max-height:88vh;overflow-y:auto}
