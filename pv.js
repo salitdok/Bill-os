@@ -1,5 +1,5 @@
 // Purchase-volume model builder: pure functions (no DOM / network) so they can be unit-tested.
-import {parseQty,groupOf,cleanName,GROUPS} from "./qty.js?v=0.8.0";
+import {parseQty,groupOf,cleanName,GROUPS} from "./qty.js?v=0.8.2";
 export const cents=x=>Math.round(Number(x||0)*100);
 const r3=x=>Math.round(x*1000)/1000;
 export const normKey=s=>cleanName(s).toLowerCase().replace(/\s+/g," ").trim();
@@ -22,7 +22,7 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
    q:null,state:"pending",basis:"",reason:"",suggest:null,auto:null,overlay:ov||null,
    product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id}:{key:"n:"+key,name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
   const ptxt=name+(it.size_text?" "+it.size_text:"");
-  const p=x.split?{status:"pending",reason:"รายการถูกแบ่งหลายหมวด ระบบไม่แบ่งปริมาณให้"}:parseQty(ptxt,it.qty);
+  const p=x.split?{status:"pending",reason:"รายการถูกแบ่งหลายหมวด ระบบไม่แบ่งปริมาณให้"}:parseQty(ptxt,it.qty,al?.qty_mode||null);
   rec.auto=p;
   if(ov){if(ov.status==="excluded"){rec.state="excluded";rec.basis=ov.note||"ผู้ใช้ระบุว่าไม่นับ"}
    else{rec.state="confirmed";rec.q={weight_kg:ov.weight_kg==null?null:Number(ov.weight_kg),volume_l:ov.volume_l==null?null:Number(ov.volume_l),pieces:ov.pieces==null?null:Number(ov.pieces),piece_label:ov.piece_label};rec.basis=ov.basis||""}}

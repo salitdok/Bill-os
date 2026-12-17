@@ -6,9 +6,12 @@ const CONTAINER=/ชาม|ถ้วย|แก้ว|จาน|กล่อง|�
 const LABEL=[[/ชาม|ถ้วย|แก้ว|จาน|ถุง|ฝา|ถาด|กล่อง|ภาชนะ/,"ใบ"],[/ไข่/,"ฟอง"],[/ขวด/,"ขวด"],[/กระดาษ|ใบเมี่ยง|แผ่น/,"แผ่น"]];
 const lab=n=>(LABEL.find(([r])=>r.test(n))||[0,"ชิ้น"])[1];
 const num=x=>Number(x);
-export function parseQty(name,qty){
+export function parseQty(name,qty,mode){
  const q=Number(qty);let s=String(name||"").normalize("NFKC").replace(/[×✕✖]/g,"x").replace(/,/g,"");
  if(!(q>0))return pend("จำนวนซื้อไม่ถูกต้อง");
+ // ประเภทการซื้อที่ผู้ใช้กำหนดไว้กับชื่อสินค้า (จำไว้ใน product_aliases.qty_mode) ชนะการเดาจากชื่อ
+ if(mode==="variable_weight")return{status:"auto",weight_kg:round3(q),volume_l:null,pieces:null,piece_label:null,capacity_ml:null,basis:`น้ำหนักจริงตามใบเสร็จ ${round3(q)} กก. (ไม่คูณขนาดในชื่อ)`,reason:""};
+ if(mode==="count"){if(!Number.isInteger(q))return pend(`ประเภทนับชิ้น แต่จำนวนซื้อ ${q} เป็นทศนิยม ตรวจจากใบเสร็จ`);const lb=lab(String(name||""));return{status:"auto",weight_kg:null,volume_l:null,pieces:q,piece_label:lb,capacity_ml:null,basis:`นับจำนวนจริง ${q} ${lb} (ไม่คูณขนาดในชื่อ)`,reason:""}}
  const perKg=/กก\.?\s*ละ(?:\s*1\s*กก\.?)?/,weighed=perKg.test(s);s=s.replace(perKg," ");
  s=s.replace(/\d+\s*[-–]\s*\d+\s*ตัว\s*\/\s*กก\.?/g," ")           // ขนาดกุ้ง 41-45 ตัว/กก. ไม่ใช่ปริมาณ
   .replace(/\d+(?:\.\d+)?\s*%/g," ")                                  // 10% 100%
@@ -44,6 +47,7 @@ export function parseQty(name,qty){
 const round3=x=>Math.round(x*1000)/1000;
 /* Ingredient group suggestion (keyword rules; the user's confirmed mapping always wins). Processed food is never merged with fresh meat. */
 const PROCESSED=/นักเก็ต|แฟรงค์|ไส้กรอก|ปอเปี๊ยะ|ป๊อป|ซอส|ผงปรุง|ปูอัด|ลูกชิ้น|เบคอน|แฮม|ทอด|ชุบ|หมักซอส|สามเกลอ|เนยกระเทียม|เนื้อออก|ก้ามปู|ทะเพง|ติดตู้/;
+export const QTY_MODES=[["","ให้ระบบอ่านจากชื่อ (เดิม)"],["fixed_pack","Fixed Pack: จำนวนซื้อ × ขนาดบรรจุ"],["variable_weight","Variable Weight: จำนวนซื้อ = น้ำหนักจริง (กก.)"],["count","Count: จำนวนซื้อ = จำนวนชิ้นจริง"]];
 export const GROUPS=["หมู","ไก่","เนื้อวัว","เป็ด","กุ้ง","ปลา","อาหารทะเล","ผัก","ข้าวสาร","ไข่","อาหารแปรรูป","อื่น ๆ"];
 export function groupOf(name){const s=String(name||"");if(PROCESSED.test(s))return"อาหารแปรรูป";
  for(const[r,g]of[[/ข้าวหอม|ข้าวสาร|ข้าวเหนียว|ข้าวกล้อง/,"ข้าวสาร"],[/ไข่/,"ไข่"],[/หมู/,"หมู"],[/ไก่/,"ไก่"],[/เนื้อวัว|เนื้อโค|วากิว|บีฟ|ริบอาย|สันใน|สันนอกวัว/,"เนื้อวัว"],[/เป็ด/,"เป็ด"],[/กุ้ง/,"กุ้ง"],[/ปลา|แซลมอน|ทูน่า|ดอลลี่/,"ปลา"],[/หมึก|หอย|ปู(?!อัด)|ปลาหมึก|แมลงภู่|กั้ง/,"อาหารทะเล"],[/แครอท|ผัก|กะหล่ำ|ต้นหอม|หอมแดง|หอมใหญ่|หอมหัว|กระเทียม|มะเขือ|แตงกวา|คะน้า|พริก|มะนาว|ฟักทอง/,"ผัก"],[/ไข่/,"ไข่"]])if(r.test(s))return g;return"อื่น ๆ"}

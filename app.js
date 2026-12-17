@@ -1,6 +1,6 @@
-import {CONFIG as C} from "./config.js?v=0.8.1";
-import {GROUPS} from "./qty.js?v=0.8.1";
-import {buildModel,normKey} from "./pv.js?v=0.8.1";
+import {CONFIG as C} from "./config.js?v=0.8.2";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.8.2";
+import {buildModel,normKey} from "./pv.js?v=0.8.2";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -170,15 +170,15 @@ const qtyTxt=q=>q?[q.weight_kg!=null?fmtN(q.weight_kg)+" กก.":"",q.volume_l!
 const sumTxt=(w,v,p)=>[w>0?fmtN(w)+" กก.":"",v>0?fmtN(v)+" ลิตร":"",...Object.entries(p||{}).map(([k,x])=>fmtN(x)+" "+k)].filter(Boolean).join(" · ")||"–";
 const ST2={auto:["ระบบอ่านอัตโนมัติ","t-auto"],confirmed:["ผู้ใช้ยืนยันแล้ว","ok"],pending:["รอตรวจสอบ","t-pend"],excluded:["ไม่นับ",""]};
 const stTag=s=>`<span class="tag ${ST2[s][1]}">${ST2[s][0]}</span>`;
-const needMig=e=>/receipt_item_quantities|ingredient_group|PGRST20|schema cache|does not exist/i.test(e?.message||"");
+const needMig=e=>/receipt_item_quantities|ingredient_group|qty_mode|PGRST20|schema cache|does not exist/i.test(e?.message||"");
 async function pvLoad(d){const ls=await lns(d.f,d.t),mine=ls.filter(x=>(x.category_id||"")===d.cat),iids=[...new Set(mine.map(x=>x.item_id))],rids=[...new Set(mine.map(x=>x.receipt_id))];
  const[items,receipts,overlays,aliases,products,units]=await Promise.all([fetchIn("receipt_items","id,receipt_id,raw_name,qty,size_text",iids),fetchIn("receipts","id,seller_name_raw,receipt_no",rids),
   fetchIn("receipt_item_quantities","id,receipt_item_id,receipt_id,status,weight_kg,volume_l,pieces,piece_label,source,basis,note",iids,"receipt_item_id"),
-  q(sb.from("product_aliases").select("id,product_id,alias_text,pack_qty,pack_unit_id,status").limit(1000)),
+  q(sb.from("product_aliases").select("id,product_id,alias_text,pack_qty,pack_unit_id,qty_mode,status").limit(1000)),
   q(sb.from("products").select("id,name,ingredient_group,base_unit_id").is("deleted_at",null).limit(1000)),
   q(sb.from("units").select("id,code,kind,name_th").is("deleted_at",null))]);
  return{mine,units,products,aliases,model:buildModel({lines:mine,items,receipts,overlays,aliases,products,units})}}
-async function pvLoadSafe(d){try{return await pvLoad(d)}catch(e){log("pv",e);throw needMig(e)?new Error("ยังไม่ได้รัน migration 012 (ปริมาณจัดซื้อ) ใน Supabase หรือโครงสร้างไม่ตรง ("+(e.message||"")+")"):e}}
+async function pvLoadSafe(d){try{return await pvLoad(d)}catch(e){log("pv",e);throw needMig(e)?new Error("ยังไม่ได้รัน migration 012/014 (ปริมาณจัดซื้อ / ประเภทการซื้อ) ใน Supabase หรือโครงสร้างไม่ตรง ("+(e.message||"")+")"):e}}
 const reload=async()=>{const y=window.scrollY;await render(S.v);window.scrollTo(0,y)};
 const upsertQ=async rows=>{for(let i=0;i<rows.length;i+=100)await q(sb.from("receipt_item_quantities").upsert(rows.slice(i,i+100),{onConflict:"receipt_item_id"}))};
 const rowOf=(rec,v)=>({workspace_id:S.ws,receipt_id:rec.receipt_id,receipt_item_id:rec.item_id,status:"confirmed",weight_kg:v.weight_kg??null,volume_l:v.volume_l??null,pieces:v.pieces??null,piece_label:v.pieces!=null?(v.piece_label||"ชิ้น"):null,source:v.source,basis:v.basis||null,auto_snapshot:rec.auto||null,note:v.note||null});
@@ -211,7 +211,7 @@ async function pvProd(d){const sub=esc(perTx(d));shell(hdr("สินค้า",
  if(my!==TOK)return;S.pvr={d,r};const p=r.model.products.find(x=>x.key===d.key);
  if(!p){shell(hdr("ไม่พบสินค้า",sub)+`<div class="card"><p class="mute">ไม่พบสินค้านี้ในช่วงเวลาที่เลือก (อาจถูกเปลี่ยนการจัดกลุ่ม) กลับไปเลือกใหม่ที่หน้าปริมาณจัดซื้อ</p></div>`);return wireBack()}
  const kn=p.items.filter(i=>i.state==="auto"||i.state==="confirmed").length;
- shell(hdr(p.name,sub)+`<div class="card"><div class="mute">กลุ่มวัตถุดิบ: <b>${esc(p.group)}</b> ${p.mapped?'<span class="tag ok">ผู้ใช้ยืนยันแล้ว</span>':'<span class="tag t-auto">ระบบเดา</span>'}</div>
+ shell(hdr(p.name,sub)+`<div class="card"><div class="mute">กลุ่มวัตถุดิบ: <b>${esc(p.group)}</b> ${(QTY_MODES.find(x=>x[0]===(p.items.find(i=>i.alias?.qty_mode)?.alias.qty_mode||""))||["",""])[1]&&p.items.some(i=>i.alias?.qty_mode)?`<span class="tag t-auto">${esc(QTY_MODES.find(x=>x[0]===p.items.find(i=>i.alias?.qty_mode).alias.qty_mode)[1].split(":")[0])}</span>`:""} ${p.mapped?'<span class="tag ok">ผู้ใช้ยืนยันแล้ว</span>':'<span class="tag t-auto">ระบบเดา</span>'}</div>
  <div class="g2 pvs"><div><div class="mute">ปริมาณจัดซื้อรวม</div><div class="big2">${esc(sumTxt(p.weight,p.volume,p.pieces))}</div></div><div><div class="mute">มูลค่ารวม</div><div class="big2">${baht(p.amountC/100)}</div></div></div>
  <div>ซื้อ <b>${p.nReceipts}</b> ครั้ง · ทราบปริมาณ ${kn} จาก ${p.items.length} รายการ (มูลค่า ${baht(p.knownC/100)})</div>
  <div>ราคาเฉลี่ยถ่วงน้ำหนัก: ${[p.avgKg!=null?`<b>${baht(p.avgKg)}</b>/กก.`:"",p.avgL!=null?`<b>${baht(p.avgL)}</b>/ลิตร`:"",...Object.entries(p.avgPc).map(([k,v])=>`<b>${baht(v)}</b>/${esc(k)}`)].filter(Boolean).join(" · ")||'<span class="mute">ยังคำนวณไม่ได้ (ไม่มีรายการที่ทราบปริมาณ)</span>'}</div>
@@ -244,22 +244,23 @@ function editSheet(rec,r){const v=rec.q||rec.suggest||{},ov=rec.overlay;
   g("#qe").onclick=()=>run(async()=>{await q(sb.from("receipt_item_quantities").upsert({workspace_id:S.ws,receipt_id:rec.receipt_id,receipt_item_id:rec.item_id,status:"excluded",source:"user_entered",basis:"ผู้ใช้ระบุว่าไม่นับ",auto_snapshot:rec.auto||null,note:g("#qn").value.trim()||null},{onConflict:"receipt_item_id"}));closeSheet();toast("ไม่นับรายการนี้แล้ว");await reload()});
   const rr=g("#qr");if(rr)rr.onclick=()=>run(async()=>{if(!window.confirm("ล้างค่าที่ยืนยันไว้ แล้วกลับไปใช้ค่าที่ระบบอ่านจากชื่อสินค้า?"))return;await q(sb.from("receipt_item_quantities").delete().eq("receipt_item_id",rec.item_id));closeSheet();toast("ล้างแล้ว");await reload()})})}
 /* ---- Product Master mapping (uses existing products + product_aliases; never rewrites past quantities) ---- */
-async function saveMapping({name,group,variants,pack,r,silent}){name=String(name||"").trim();if(!name)throw new Error("กรอกชื่อสินค้ามาตรฐาน");
+async function saveMapping({name,group,variants,pack,mode,r,silent}){name=String(name||"").trim();if(!name)throw new Error("กรอกชื่อสินค้ามาตรฐาน");
  let pr=r.products.find(x=>x.name.trim().toLowerCase()===name.toLowerCase());
  if(pr){const cnt=r.aliases.filter(a=>a.product_id===pr.id&&a.status==="confirmed").length;
   if(!silent&&!window.confirm(`มีสินค้า "${pr.name}" อยู่แล้ว (กลุ่ม ${pr.ingredient_group||"ยังไม่กำหนด"}, ${cnt} ชื่อที่ยืนยัน)\nต้องการรวมชื่อที่เลือกเข้ากับสินค้านี้ใช่หรือไม่?`))return false;
   if(group&&pr.ingredient_group!==group&&!silent){if(window.confirm(`เปลี่ยนกลุ่มของ "${pr.name}" จาก ${pr.ingredient_group||"ยังไม่กำหนด"} เป็น ${group}?`))await q(sb.from("products").update({ingredient_group:group}).eq("id",pr.id))}}
  else{const u=r.units.find(x=>x.code==="kg");pr=await q(sb.from("products").insert({workspace_id:S.ws,name,product_type:"food",ingredient_group:group||null,base_unit_id:u?.id||null}).select("id,name,ingredient_group,base_unit_id").single())}
- for(const raw of variants){const key=normKey(raw),ex=r.aliases.find(a=>a.alias_text&&normKey(a.alias_text)===key),row={product_id:pr.id,status:"confirmed",...(pack?{pack_qty:pack.pack_qty,pack_unit_id:pack.pack_unit_id||null}:{})};
+ for(const raw of variants){const key=normKey(raw),ex=r.aliases.find(a=>a.alias_text&&normKey(a.alias_text)===key),row={product_id:pr.id,status:"confirmed",...(mode!==undefined?{qty_mode:mode||null}:{}),...(pack?{pack_qty:pack.pack_qty,pack_unit_id:pack.pack_unit_id||null}:{})};
   if(ex)await q(sb.from("product_aliases").update(row).eq("id",ex.id));else await q(sb.from("product_aliases").insert({workspace_id:S.ws,alias_text:String(raw).slice(0,300),...row}))}
  return pr}
-function mapSheet(p,r){const vs=[...new Map(p.items.map(i=>[normKey(i.name),i.name])).values()];
+function mapSheet(p,r){const vs=[...new Map(p.items.map(i=>[normKey(i.name),i.name])).values()];const ms=[...new Set(p.items.filter(i=>i.alias).map(i=>i.alias.qty_mode||""))],curMode=ms.length===1?ms[0]:"";
  sheet(`<b>จัดกลุ่ม / ตั้งชื่อสินค้า</b><div class="mute">บันทึกเป็นข้อมูลสินค้า (Product Master) ใช้กับชื่อที่คุณเลือกเท่านั้น ไม่รวมสินค้าอื่นอัตโนมัติ และไม่เปลี่ยนปริมาณหรือยอดเงินในอดีต ถ้าต้องการรวมชื่อต่างกันเป็นสินค้าเดียว ให้พิมพ์ชื่อมาตรฐานเดียวกัน</div>
  <label>ชื่อสินค้ามาตรฐาน<input id="mn" value="${esc(p.name)}"></label><label>กลุ่มวัตถุดิบ<select id="mg">${GROUPS.map(x=>`<option${x===p.group?" selected":""}>${esc(x)}</option>`).join("")}</select></label>
+ <label>วิธีนับปริมาณจัดซื้อ (จำไว้ใช้กับการซื้อครั้งต่อไป)<select id="mq">${QTY_MODES.map(([v,t])=>`<option value="${v}"${v===curMode?" selected":""}>${esc(t)}</option>`).join("")}</select></label><div class="mute">ใช้ Variable Weight กับสินค้าที่ชั่งน้ำหนักจริง เช่น หมูบดแพ็คประมาณ 5 กก. ที่ใบเสร็จระบุจำนวนเป็นกิโลกรัม (ระบบจะไม่เอา 5 กก. จากชื่อไปคูณซ้ำ) มีผลกับชื่อที่เลือกด้านล่างเท่านั้น ไม่แก้ยอดเงิน/VAT และไม่แก้ค่าปริมาณที่ผู้ใช้ยืนยันไว้แล้ว</div>
  <div class="mute">ชื่อในใบเสร็จที่จะผูกกับสินค้านี้</div>${vs.map((v,k)=>`<label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:4px 0"><input type="checkbox" class="mv" data-k="${k}" checked> ${esc(v)}</label>`).join("")}
  <div class="bar"><button class="p" id="ms">บันทึก</button><button class="s" id="mx">ปิด</button></div>`,el=>{el.querySelector("#mx").onclick=closeSheet;
   el.querySelector("#ms").onclick=()=>run(async()=>{const sel2=[...el.querySelectorAll(".mv")].filter(x=>x.checked).map(x=>vs[+x.dataset.k]);if(!sel2.length)throw new Error("เลือกอย่างน้อย 1 ชื่อ");
-   const pr=await saveMapping({name:el.querySelector("#mn").value,group:el.querySelector("#mg").value,variants:sel2,r});if(!pr)return;closeSheet();toast("บันทึกแล้ว");const nd={...S.v,key:"p:"+pr.id};try{history.replaceState({...nd},"")}catch(e){}const y=window.scrollY;await render(nd);window.scrollTo(0,y)})})}
+   const pr=await saveMapping({name:el.querySelector("#mn").value,group:el.querySelector("#mg").value,variants:sel2,mode:el.querySelector("#mq").value,r});if(!pr)return;closeSheet();toast("บันทึกแล้ว");const nd={...S.v,key:"p:"+pr.id};try{history.replaceState({...nd},"")}catch(e){}const y=window.scrollY;await render(nd);window.scrollTo(0,y)})})}
 
 /* ---- reconciliation: receipts whose lines != receipt total (display only, no auto-fix) ---- */
 async function reconView(d){shell(hdr("ใบเสร็จที่ยอดไม่ตรง",esc(perTx(d)))+skel());wireBack();const my=TOK;let rs,ls,rc,ex=[];
