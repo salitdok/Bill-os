@@ -53,5 +53,7 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px;margin-top:6px}.grp{padd
 .it .dh{grid-column:1/-1;color:var(--ac);font-size:14px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px}.chip.good{color:var(--ac);border-color:var(--ac)}.chip.bad{color:var(--bad);border-color:var(--bad)}
 .pt{width:100%;border-collapse:collapse;font-size:.92em}.pt th,.pt td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}.pt th{color:var(--mute);font-weight:500}
 
-/* v0.8.4.1: ปุ่มในแถวประวัติใหญ่พอแตะ (>=44px) */
-.row button.sm{min-height:44px;min-width:52px}
+/* v0.8.4.2: ปุ่มในแถวประวัติใหญ่พอแตะ (>=44px) และขยายพื้นที่แตะรอบปุ่ม 12px (แตะเฉียดปุ่มยังนับเป็นการกดปุ่ม ไม่ทะลุไปเปิดใบเสร็จ) */
+.row button.sm{min-height:44px;min-width:52px;position:relative;touch-action:manipulation}
+.row button.sm::after{content:"";position:absolute;top:-12px;bottom:-12px;left:-12px;right:-12px}
+.row button.sm+button.sm{margin-left:16px}

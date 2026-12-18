@@ -1,8 +1,8 @@
-import {CONFIG as C} from "./config.js?v=0.8.4.1";
-import {GROUPS,QTY_MODES} from "./qty.js?v=0.8.4.1";
-import {buildModel,normKey} from "./pv.js?v=0.8.4.1";
-import {buildPriceModel,coverage,similar,UNIT_LABEL} from "./price.js?v=0.8.4.1";
-import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.8.4.1";
+import {CONFIG as C} from "./config.js?v=0.8.4.2";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.8.4.2";
+import {buildModel,normKey} from "./pv.js?v=0.8.4.2";
+import {buildPriceModel,coverage,similar,UNIT_LABEL} from "./price.js?v=0.8.4.2";
+import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.8.4.2";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -78,8 +78,8 @@ const sum=(a,k)=>a.reduce((s,x)=>s+Number(x[k]||0),0);
 const grp=(a,key,val)=>{const m=new Map();a.forEach(x=>{const k=key(x);m.set(k,(m.get(k)||0)+cents(val(x)))});return[...m].map(([k,v])=>[k,v/100]).sort((p,r)=>r[1]-p[1]||String(p[0]).localeCompare(String(r[0])))};
 const cntBy=(a,key)=>{const m=new Map();a.forEach(x=>{const k=key(x);m.set(k,(m.get(k)||0)+1)});return m};
 const tapW=A=>document.querySelectorAll("[data-a]").forEach(e=>{const fn=()=>run(()=>push(A[+e.dataset.a]));e.onclick=fn;e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();fn()}}});
-// v0.8.4.1: แถวที่กดเปิดใบเสร็จได้ทั้งแถว แต่มีปุ่มฝังอยู่ (แก้/ระบุปริมาณ/ใช้ค่านี้) — กดพลาดเฉียดปุ่ม (หรือกดขณะปุ่มถูกปิดชั่วคราวตอน run) ต้องไม่ทะลุไปเปิดใบเสร็จ
-const nearBtn=(row,ev)=>{if(!ev||ev.clientX==null||(ev.clientX===0&&ev.clientY===0&&ev.detail===0))return false;if(ev.target&&ev.target.closest&&ev.target.closest("button,a,input,select,textarea,label"))return true;const M=12;return[...row.querySelectorAll("button")].some(b=>{const r=b.getBoundingClientRect();return ev.clientX>=r.left-M&&ev.clientX<=r.right+M&&ev.clientY>=r.top-M&&ev.clientY<=r.bottom+M})};
+// v0.8.4.2: แถวที่กดเปิดใบเสร็จได้ทั้งแถว แต่มีปุ่มฝังอยู่ (แก้/ระบุปริมาณ/ใช้ค่านี้) — กดพลาดเฉียดปุ่ม (หรือกดขณะปุ่มถูกปิดชั่วคราวตอน run) ต้องไม่ทะลุไปเปิดใบเสร็จ
+const nearBtn=(row,ev)=>{if(!ev||ev.clientX==null||(ev.clientX===0&&ev.clientY===0&&ev.detail===0))return false;if(ev.target&&ev.target.closest&&ev.target.closest("button,a,input,select,textarea,label"))return true;const M=22;return[...row.querySelectorAll("button")].some(b=>{const r=b.getBoundingClientRect();return ev.clientX>=r.left-M&&ev.clientX<=r.right+M&&ev.clientY>=r.top-M&&ev.clientY<=r.bottom+M})};
 const rowW=()=>document.querySelectorAll("[data-rid]").forEach(e=>{const fn=()=>run(()=>push({v:"rcpt",id:e.dataset.rid}));e.onclick=ev=>{if(nearBtn(e,ev))return;fn()};e.onkeydown=ev=>{if(ev.target!==e)return;if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();fn()}}});
 const tbars=(items,tot,A)=>items.map(([label,v,desc])=>{const i=A.push(desc)-1;return `<div class="tap li" role="button" tabindex="0" data-a="${i}"><div class="lr"><span class="ll">${esc(label)}</span><b>${baht(v)}</b><span class="chev">›</span></div><div class="bb"><i style="width:${tot>0?Math.max(0,Math.min(100,Math.round(v/tot*100))):0}%"></i></div></div>`}).join("")||"<p class=mute>ไม่มีข้อมูล</p>";
 const WD=["อาทิตย์","จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์"];
@@ -293,7 +293,7 @@ const NOMIG3="ยังไม่ได้รัน migration 015 (ประว�
 const fU=u=>UNIT_LABEL[u]||u,fP=x=>Number(x).toLocaleString("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const basisBar=()=>{const b=S.pb||"paid";return `<div class="tabs"><button data-pb="paid" class="${b==="paid"?"on":""}">ราคาที่จ่ายจริง (รวม VAT)</button><button data-pb="pre" class="${b==="pre"?"on":""}">ราคาก่อน VAT</button></div>${b==="pre"?`<div class="mute">ราคาก่อน VAT ไม่ใช่ต้นทุนทางบัญชีเสมอไป — ขึ้นกับสิทธิขอภาษีซื้อของรายการนั้น (ดูป้ายสิทธิภาษีในประวัติ)</div>`:`<div class="mute">ราคาที่จ่ายจริง = ยอดหลังส่วนลดของรายการ ÷ ปริมาณที่คุณยืนยันแล้ว</div>`}`};
 const basisW=fn=>document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=()=>{S.pb=b.dataset.pb;fn()});
-function spark(rows,unit){// กราฟเส้นราคาต่อหน่วยตามเวลา (เก่า→ใหม่) SVG ล้วน — v0.8.4.1: เว้นขอบซ้ายสำหรับป้ายราคา และแถวป้ายวันที่แยกจากป้ายราคา ไม่ทับกัน
+function spark(rows,unit){// กราฟเส้นราคาต่อหน่วยตามเวลา (เก่า→ใหม่) SVG ล้วน — v0.8.4.2: เว้นขอบซ้ายสำหรับป้ายราคา และแถวป้ายวันที่แยกจากป้ายราคา ไม่ทับกัน
  const a=[...rows].reverse();if(a.length<2)return `<div class="mute">ต้องมีอย่างน้อย 2 ครั้งจึงแสดงกราฟ</div>`;const W=320,H=140,PL=46,PR=14,PT=14,PB=30,ys=a.map(x=>x.unit_price),lo=Math.min(...ys),hi=Math.max(...ys),sp=hi-lo||1;
  const X=i=>PL+i*(W-PL-PR)/(a.length-1),Y=v=>H-PB-(v-lo)/sp*(H-PB-PT),pts=a.map((x,i)=>`${X(i).toFixed(1)},${Y(x.unit_price).toFixed(1)}`).join(" ");
  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="กราฟราคาต่อ${fU(unit)}"><line x1="${PL}" y1="${H-PB}" x2="${W-PR}" y2="${H-PB}" stroke="currentColor" opacity=".25"/><polyline points="${pts}" fill="none" stroke="var(--acc,#6ea8fe)" stroke-width="2"/>${a.map((x,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(x.unit_price).toFixed(1)}" r="3" fill="var(--acc,#6ea8fe)"><title>${esc(x.day)} ${fP(x.unit_price)}</title></circle>`).join("")}<text class="yl" x="${PL-6}" y="${(Y(hi)+3).toFixed(1)}" font-size="9" text-anchor="end" fill="currentColor">${fP(hi)}</text><text class="yl" x="${PL-6}" y="${(Y(lo)+3).toFixed(1)}" font-size="9" text-anchor="end" fill="currentColor">${fP(lo)}</text><text class="xl" x="${PL}" y="${H-8}" font-size="9" text-anchor="start" fill="currentColor">${esc(a[0].day)}</text><text class="xl" x="${W-PR}" y="${H-8}" font-size="9" text-anchor="end" fill="currentColor">${esc(a[a.length-1].day)}</text></svg>`}
@@ -331,7 +331,7 @@ async function priceCard(p){const box=$("#pcard");if(!box||!p.id||S.noPrice)retu
   await supCmp(p,$("#pcard"));
   basisW(()=>priceCard(p));rowW()}catch(e){log("pcard",e);if(noPriceMig(e)){S.noPrice=true;box.innerHTML=`<div class="mute">${NOMIG3}</div>`}else box.innerHTML=`<div class="warn">โหลดประวัติราคาไม่สำเร็จ: ${esc(msg(e))}</div>`}}
 
-/* ===== v0.8.4.1 ผู้ขาย (อ่านจาก v_supplier_lines / v_supplier_price_points — ไม่เรียก AI, ไม่แก้ใบเสร็จ, ไม่เขียนข้ามระบบ) ===== */
+/* ===== v0.8.4.2 ผู้ขาย (อ่านจาก v_supplier_lines / v_supplier_price_points — ไม่เรียก AI, ไม่แก้ใบเสร็จ, ไม่เขียนข้ามระบบ) ===== */
 const NOMIG4="ยังไม่ได้รัน migration 016 (ผู้ขาย) ใน Supabase — ระบบเดิมยังใช้ได้ตามปกติ";
 const noSupMig=e=>/sync_suppliers|supplier_status|merge_suppliers|unmerge_supplier|v_supplier|v_receipt_supplier|merged_into|schema cache|Could not find|does not exist/i.test(e?.message||"");
 const thGet=()=>{try{const v=+localStorage.getItem("bill.depThr");return v>0&&v<=100?v:DEFAULT_THRESHOLD}catch(e){return DEFAULT_THRESHOLD}};

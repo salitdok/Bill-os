@@ -1,4 +1,4 @@
-// price.js v0.8.4.1 — คำนวณราคาจาก v_price_points (ฟังก์ชันล้วน ไม่มี DOM/เครือข่าย)
+// price.js v0.8.4.2 — คำนวณราคาจาก v_price_points (ฟังก์ชันล้วน ไม่มี DOM/เครือข่าย)
 // กฎ: ไม่แปลงข้ามมิติ (kg/l/pcs) · เฉลี่ยถ่วงน้ำหนัก = Σเงิน ÷ Σปริมาณ · เดือนตามเวลาไทย (month_bkk จาก view) · ราคาที่จ่ายจริง ≠ ราคาก่อน VAT (ไม่ใช่ต้นทุนบัญชีเสมอไป)
 export const BASES = { paid: ["unit_price_paid", "total_paid"], pre: ["unit_price_before_vat", "total_before_vat"] };
 const n = x => (x == null || x === "" ? NaN : Number(x));

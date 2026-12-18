@@ -1,5 +1,5 @@
 // Purchase-volume model builder: pure functions (no DOM / network) so they can be unit-tested.
-import {parseQty,groupOf,cleanName,GROUPS} from "./qty.js?v=0.8.4.1";
+import {parseQty,groupOf,cleanName,GROUPS} from "./qty.js?v=0.8.4.2";
 export const cents=x=>Math.round(Number(x||0)*100);
 const r3=x=>Math.round(x*1000)/1000;
 export const normKey=s=>cleanName(s).toLowerCase().replace(/\s+/g," ").trim();
