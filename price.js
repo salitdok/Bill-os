@@ -2,7 +2,7 @@
 // กฎ: ไม่แปลงข้ามมิติ (kg/l/pcs) · เฉลี่ยถ่วงน้ำหนัก = Σเงิน ÷ Σปริมาณ · เดือนตามเวลาไทย (month_bkk จาก view) · ราคาที่จ่ายจริง ≠ ราคาก่อน VAT (ไม่ใช่ต้นทุนบัญชีเสมอไป)
 export const BASES = { paid: ["unit_price_paid", "total_paid"], pre: ["unit_price_before_vat", "total_before_vat"] };
 const n = x => (x == null || x === "" ? NaN : Number(x));
-const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 10000) / 10000;
+const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 1e6) / 1e6; // เก็บ 6 ตำแหน่ง ปัดเป็น 2 ตำแหน่งเฉพาะตอนแสดง (กันปัดซ้ำสองชั้น)
 export const prevMonth = m => { const [y, k] = m.split("-").map(Number); return k === 1 ? `${y - 1}-12` : `${y}-${String(k - 1).padStart(2, "0")}`; };
 export const UNIT_LABEL = { kg: "กก.", l: "ลิตร", pcs: "ชิ้น" };
 export function validPoints(points) {
