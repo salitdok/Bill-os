@@ -1,0 +1,51 @@
+// price.js v0.8.3 — คำนวณราคาจาก v_price_points (ฟังก์ชันล้วน ไม่มี DOM/เครือข่าย)
+// กฎ: ไม่แปลงข้ามมิติ (kg/l/pcs) · เฉลี่ยถ่วงน้ำหนัก = Σเงิน ÷ Σปริมาณ · เดือนตามเวลาไทย (month_bkk จาก view) · ราคาที่จ่ายจริง ≠ ราคาก่อน VAT (ไม่ใช่ต้นทุนบัญชีเสมอไป)
+export const BASES = { paid: ["unit_price_paid", "total_paid"], pre: ["unit_price_before_vat", "total_before_vat"] };
+const n = x => (x == null || x === "" ? NaN : Number(x));
+const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 10000) / 10000;
+export const prevMonth = m => { const [y, k] = m.split("-").map(Number); return k === 1 ? `${y - 1}-12` : `${y}-${String(k - 1).padStart(2, "0")}`; };
+export const UNIT_LABEL = { kg: "กก.", l: "ลิตร", pcs: "ชิ้น" };
+export function validPoints(points) {
+  return (points || []).filter(p => p && p.unit_code in UNIT_LABEL && n(p.qty_base) > 0 && n(p.total_paid) > 0 && p.month_bkk);
+}
+// basis: 'paid' | 'pre' ; คืน {product_id,name,dims:{kg:{...}}} เรียงตามชื่อ
+export function buildPriceModel(points, basis = "paid") {
+  const [, totKey] = BASES[basis] || BASES.paid, byP = new Map();
+  for (const p of validPoints(points)) {
+    const tot = n(p[totKey]); if (!(tot > 0)) continue;
+    const q = n(p.qty_base), unit = tot / q;
+    let P = byP.get(p.product_id); if (!P) byP.set(p.product_id, P = { product_id: p.product_id, name: p.product_name, dims: {} });
+    const D = P.dims[p.unit_code] || (P.dims[p.unit_code] = { unit: p.unit_code, rows: [], months: new Map(), qty: 0, amt: 0 });
+    D.rows.push({ id: p.id, day: p.day_bkk, month: p.month_bkk, at: p.purchased_at, seller: p.seller_name || "", receipt_id: p.receipt_id, receipt_no: p.receipt_no, qty: q, total: tot, unit_price: unit, tax: p.input_tax_status || "unknown", paid_total: n(p.total_paid), pre_total: n(p.total_before_vat) });
+    D.qty += q; D.amt += tot;
+    const M = D.months.get(p.month_bkk) || { month: p.month_bkk, qty: 0, amt: 0, n: 0 }; M.qty += q; M.amt += tot; M.n++; D.months.set(p.month_bkk, M);
+  }
+  const out = [];
+  for (const P of byP.values()) {
+    for (const D of Object.values(P.dims)) {
+      D.rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1)); // ใหม่ → เก่า
+      D.latest = D.rows[0];
+      const lo = D.rows.reduce((m, x) => (x.unit_price < m.unit_price ? x : m)), hi = D.rows.reduce((m, x) => (x.unit_price > m.unit_price ? x : m));
+      D.min = lo; D.max = hi;
+      D.avg_all = r4(D.amt / D.qty);
+      D.monthly = [...D.months.values()].sort((a, b) => (a.month < b.month ? -1 : 1)).map(m => ({ month: m.month, avg: r4(m.amt / m.qty), qty: r4(m.qty), amt: r2(m.amt), n: m.n }));
+      D.mom = D.monthly.map((m, i) => { const pm = D.monthly.find(x => x.month === prevMonth(m.month)); // เทียบเฉพาะ "เดือนก่อนหน้าติดกัน" ที่มีข้อมูลจริง
+        return { month: m.month, pct: pm ? r2((m.avg - pm.avg) / pm.avg * 100) : null }; });
+      delete D.months;
+    }
+    out.push(P);
+  }
+  return out.sort((a, b) => String(a.name).localeCompare(String(b.name), "th"));
+}
+// ผูกสินค้าครอบคลุมกี่ % ของมูลค่าวัตถุดิบ (ใช้กับเป้า 80%) — items: [{amount, linked:boolean}]
+export function coverage(items) {
+  let all = 0, ok = 0; for (const i of items || []) { const a = Math.max(0, n(i.amount) || 0); all += a; if (i.linked) ok += a; }
+  return { total: r2(all), linked: r2(ok), pct: all > 0 ? r2(ok / all * 100) : 0 };
+}
+// เสนอ "อาจเป็นสินค้าเดียวกัน" (ไม่รวมอัตโนมัติ) : ชื่อ normalize แล้วโทเคนของชื่อที่สั้นกว่าอยู่ในชื่ออีกฝั่ง >= 0.6
+export function similar(name, products, norm, min = 0.6) {
+  const tok = s => new Set(norm(s).split(/[\s\/,()\-]+/).filter(t => t.length > 1 && !/^\d+(\.\d+)?$/.test(t)));
+  const a = tok(name); if (!a.size) return [];
+  return (products || []).map(p => { const b = tok(p.name); let c = 0; for (const t of a) if (b.has(t)) c++; return { p, s: c / Math.max(Math.min(a.size, b.size), 1) }; })
+    .filter(x => x.s >= min && norm(x.p.name) !== norm(name)).sort((x, y) => y.s - x.s).slice(0, 3).map(x => x.p);
+}
