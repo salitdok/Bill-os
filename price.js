@@ -1,9 +1,18 @@
-// price.js v0.8.4.2 — คำนวณราคาจาก v_price_points (ฟังก์ชันล้วน ไม่มี DOM/เครือข่าย)
+// price.js v0.8.4.3 — คำนวณราคาจาก v_price_points (ฟังก์ชันล้วน ไม่มี DOM/เครือข่าย)
 // กฎ: ไม่แปลงข้ามมิติ (kg/l/pcs) · เฉลี่ยถ่วงน้ำหนัก = Σเงิน ÷ Σปริมาณ · เดือนตามเวลาไทย (month_bkk จาก view) · ราคาที่จ่ายจริง ≠ ราคาก่อน VAT (ไม่ใช่ต้นทุนบัญชีเสมอไป)
 export const BASES = { paid: ["unit_price_paid", "total_paid"], pre: ["unit_price_before_vat", "total_before_vat"] };
 const n = x => (x == null || x === "" ? NaN : Number(x));
 const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 1e6) / 1e6; // เก็บ 6 ตำแหน่ง ปัดเป็น 2 ตำแหน่งเฉพาะตอนแสดง (กันปัดซ้ำสองชั้น)
 export const prevMonth = m => { const [y, k] = m.split("-").map(Number); return k === 1 ? `${y - 1}-12` : `${y}-${String(k - 1).padStart(2, "0")}`; };
+// v0.8.4.3: เหตุผลที่รายการซึ่งมีปริมาณหลายชนิดยังไม่เข้าประวัติราคา (รหัสมาจาก RPC price_history_unresolved) — ระบบไม่เดาหน่วยหลักให้
+export const UNRES_REASON = {
+  mode_conflict: "ชื่อสินค้านี้ตั้งประเภทการซื้อขัดกัน (หน่วยหลักต่างกัน) ระบบไม่เลือกให้ — แก้ที่ จัดกลุ่ม / ตั้งชื่อสินค้า",
+  mode_unit_unknown: "ตั้งเป็น Fixed Pack แต่ยังไม่ระบุหน่วยของขนาดบรรจุ — ตั้งที่ จัดกลุ่ม / ตั้งชื่อสินค้า",
+  mode_quantity_missing: "ประเภทการซื้อกำหนดหน่วยหลักไว้ แต่รายการนี้ไม่มีค่าปริมาณหน่วยนั้น — กด แก้ แล้วใส่ค่าหน่วยนั้น (ไม่ต้องลบค่าอื่น)",
+  no_primary_unit: "มีปริมาณหลายชนิด แต่ยังระบุหน่วยหลักไม่ได้ — ตั้งประเภทการซื้อที่ จัดกลุ่ม / ตั้งชื่อสินค้า (ระบบไม่เดาหน่วยให้)",
+  no_standard_unit: "ยังไม่มีหน่วยมาตรฐานของหน่วยหลักใน Workspace นี้"
+};
+export const unresText = code => UNRES_REASON[code] || "ระบุหน่วยหลักไม่ได้ จึงยังไม่เข้าประวัติราคา";
 export const UNIT_LABEL = { kg: "กก.", l: "ลิตร", pcs: "ชิ้น" };
 export function validPoints(points) {
   return (points || []).filter(p => p && p.unit_code in UNIT_LABEL && n(p.qty_base) > 0 && n(p.total_paid) > 0 && p.month_bkk);
