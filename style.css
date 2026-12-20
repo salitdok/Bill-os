@@ -57,3 +57,11 @@ button.sm{min-height:36px;padding:0 10px;font-size:14px;margin-top:6px}.grp{padd
 .row button.sm{min-height:44px;min-width:52px;position:relative;touch-action:manipulation}
 .row button.sm::after{content:"";position:absolute;top:-12px;bottom:-12px;left:-12px;right:-12px}
 .row button.sm+button.sm{margin-left:16px}
+
+/* v0.9.2 Usability Recovery 001 */
+.split{display:block}.imgc .card img{max-width:100%}
+@media (min-width:900px){.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px;align-items:start}.imgc{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}}
+.it.chk{background:rgba(255,196,0,.10);border-left:3px solid #e0a800;padding-left:6px}.it.okrow{display:none}
+input.need{border-color:var(--bad)!important;outline:1px solid var(--bad)}
+.tag.warnt,.warnt{color:#e0a800}.tag.warnt{border:1px solid #e0a800;border-radius:999px;padding:0 8px;margin-left:4px;font-size:12px}
+.pend{border-color:#e0a800}
