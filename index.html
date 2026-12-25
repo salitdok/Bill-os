@@ -4,17 +4,17 @@
 <meta name="color-scheme" content="light dark">
 <title>Bill OS</title>
 <script>
-window.__V="0.9.6";
+window.__V="0.9.6.1";
 window.__showErr=function(m){var e=document.getElementById("err");if(!e)return;e.textContent+=m+"\n";e.style.display="block"};
 addEventListener("error",function(ev){var t=ev.target;if(t&&(t.src||t.href)&&t!==window){window.__showErr("โหลดไฟล์ไม่ได้: "+(t.src||t.href));return}window.__showErr("JS: "+ev.message+(ev.filename?" @"+ev.filename.split("/").pop()+":"+ev.lineno:""))},true);
 addEventListener("unhandledrejection",function(ev){window.__showErr("Promise: "+(ev.reason&&ev.reason.message||ev.reason))});
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./style.css?v=0.9.6">
+<link rel="stylesheet" href="./style.css?v=0.9.6.1">
 </head><body>
 <div id="err" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99;background:#b42318;color:#fff;padding:12px;font:14px/1.4 monospace;white-space:pre-wrap"></div>
 <div id="app"><p style="padding:16px;font-family:sans-serif">กำลังโหลด Bill OS… ถ้าค้างหน้านี้ แสดงว่าไฟล์ app.js โหลดไม่ได้ (ดูกล่องแดงด้านบน)</p></div>
 <div id="toast" role="status"></div>
-<script type="module" src="./app.js?v=0.9.6"></script>
+<script type="module" src="./app.js?v=0.9.6.1"></script>
 </body></html>
