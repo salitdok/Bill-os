@@ -1,3 +1,6 @@
+@font-face{font-family:"LINE Seed Sans TH";font-style:normal;font-weight:400;font-display:swap;src:url("./LINESeedSansTH_W_Rg.woff2") format("woff2")}
+@font-face{font-family:"LINE Seed Sans TH";font-style:normal;font-weight:700;font-display:swap;src:url("./LINESeedSansTH_W_Bd.woff2") format("woff2")}
+@font-face{font-family:"LINE Seed Sans TH";font-style:normal;font-weight:800;font-display:swap;src:url("./LINESeedSansTH_W_XBd.woff2") format("woff2")}
 :root{--bg:#F1F6F4;--card:#fff;--ink:#0F2A25;--mute:#58706A;--line:#E1EAE6;--ac:#115B50;--acf:#fff;--bad:#B4234A;--r:16px;--info:#234E9E;--warn2:#7A5200;--hero1:#115B50;--hero2:#0B463E;--acc:#8CF0D8;--chip:#E3EDE9;--sh:0 1px 2px rgba(17,91,80,.06),0 8px 22px rgba(17,91,80,.08);--cb:0 0 0 transparent;--ti:#E5EEFD;--ti-i:#234E9E;--tw:#FFF2D6;--tw-i:#7A5200;--tc:#FDE7EC;--tc-i:#A3193F;--tg:#DCF2EA;--tg-i:#0E5A4A;--tn:#E8EFEC;--tn-i:#33504A}
 @media(prefers-color-scheme:dark){:root{--bg:#101719;--card:#202B30;--ink:#E8EEF0;--mute:#9FB1B8;--line:#2f3d43;--ac:#42D9B5;--acf:#06201a;--bad:#F08096;--info:#78A9FF;--warn2:#F5C66B;--hero1:#15594E;--hero2:#0D3A38;--acc:#6FF0D2;--chip:#2A383E;--sh:none;--cb:inset 0 0 0 1px rgba(255,255,255,.05);--ti:#1F3252;--ti-i:#A9C7FF;--tw:#3A3321;--tw-i:#F5C66B;--tc:#3B2229;--tc-i:#F7A8B8;--tg:#1B3B37;--tg-i:#72EBCF;--tn:#263338;--tn-i:#BFD0D5}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 "LINE Seed Sans TH","Anuphan","IBM Plex Sans Thai",system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -131,3 +134,8 @@ nav.bn button.scanb.on{background:linear-gradient(145deg,var(--ac),var(--hero2))
 .hero .hp,.hero .big{font-size:inherit}
 .tabs button.on{color:var(--ac);font-weight:700}
 .hero-c.pr .deco{top:-12px;bottom:auto;right:-10px;width:104px;height:104px}
+
+/* nav: 4 ช่องเท่ากัน ปุ่มสแกนอยู่กลางช่องของตัวเอง */
+nav.bn{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+nav.bn button{max-width:none;width:100%}
+nav.bn button.scanb{justify-self:center;width:62px}
