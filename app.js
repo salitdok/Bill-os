@@ -1,8 +1,8 @@
-import {CONFIG as C} from "./config.js?v=0.9.6.1";
-import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.6.1";
-import {buildModel,normKey} from "./pv.js?v=0.9.6.1";
-import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.6.1";
-import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.6.1";
+import {CONFIG as C} from "./config.js?v=0.9.6.2";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.6.2";
+import {buildModel,normKey} from "./pv.js?v=0.9.6.2";
+import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.6.2";
+import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.6.2";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -136,7 +136,7 @@ function donutCard(items,A,{base,ctr,lab,other=0,bars=false}){
 function pmOne([l,v,desc],A,pmc){const i=A.push(desc)-1,n=desc.exp?.n??0;return `<div class="tap pm1" role="button" tabindex="0" data-a="${i}"><div class="lr"><span class="ll"><i class="dot" style="background:var(--c0)"></i>${esc(l)}</span><b>${baht(v)}</b><span class="chev">›</span></div><div class="ts mute">ใบเสร็จทั้งหมด ${n} ใบ ชำระด้วยบัญชีนี้บัญชีเดียว</div></div>`}
 async function home(){const d=S.d||(S.d={p:"month",m:+today().slice(5,7),y:+today().slice(0,4),f:today(),t:today()});
  const[f,t]=rng(d);shell(loadH("ภาพรวมรายจ่าย"));const my=TOK;let rs,ls,sn;
- try{[rs,ls,sn]=await Promise.all([rcv(f,t,"id,purchased_at,net_total,before_vat_total,vat_total,bill_discount,seller_name_raw,merchant_id,payment_method_id,receipt_no,notes"),lns(f,t),merchFn()])}catch(e){log("home",e);return errView(e,home)}
+ try{[rs,ls,sn]=await Promise.all([rcv(f,t,"id,purchased_at,net_total,before_vat_total,vat_total,bill_discount,seller_name_raw,merchant_id,payment_method_id,receipt_no,notes"),lns(f,t),merchFn(f,t)])}catch(e){log("home",e);return errView(e,home)}
  if(my!==TOK)return;
  let ld=null;try{ld=await lineDisc([...new Set(rs.map(x=>x.id))])}catch(e){log("disc",e)}
  if(my!==TOK)return;
@@ -223,11 +223,11 @@ async function exportCsv(kind){const[rs,ms]=await Promise.all([csvPage("receipts
  csvDownload(`bill-os-items-${stamp}.csv`,csvText(["วันที่ซื้อ","ผู้ขาย","เลขที่ใบเสร็จ","สถานะ","ลำดับ","ชื่อสินค้า","จำนวน","หน่วย","ราคาต่อหน่วย","ส่วนลดรายสินค้า","ยอดสุทธิ","VAT"],rows));return rows.length}
 
 /* ---- drill-down: receipts list (daily/monthly bar, count/total cards, payment account, store) ---- */
-/* v0.9.6: ชื่อร้านที่ใช้จัดกลุ่มบน Dashboard = ชื่อผู้ขายหลังรวมผู้ขายแล้ว (merchants.merged_into) ถ้าไม่มีให้ใช้ชื่อบนใบเสร็จ — ไม่แก้ข้อมูลใบเสร็จ */
-async function merchFn(){let ms=[];try{ms=await q(sb.from("merchants").select("id,name,merged_into").limit(2000))}catch(e){log("merch",e)}
- const mp=new Map(ms.map(m=>[m.id,m]));return x=>{let m=x.merchant_id?mp.get(x.merchant_id):null,n=0;while(m&&m.merged_into&&mp.has(m.merged_into)&&n++<5)m=mp.get(m.merged_into);return((m&&m.name)||x.seller_name_raw||"ไม่ระบุร้าน").trim()}}
+/* v0.9.6.2: ชื่อร้านบน Dashboard = ชื่อผู้ขายชุดเดียวกับหน้า "ผู้ขาย" (v_supplier_lines: รวมผู้ขาย/เลขผู้เสียภาษีแล้ว) ถ้าใบเสร็จไม่มีในมุมมองนั้นให้ใช้ชื่อบนใบเสร็จ — ไม่แก้ข้อมูลใบเสร็จ */
+async function merchFn(f,t){const mp=new Map();try{for(const l of await supLines(f,t))if(l.receipt_id&&l.supplier_name&&!mp.has(l.receipt_id))mp.set(l.receipt_id,String(l.supplier_name).trim())}catch(e){log("merch",e)}
+ return x=>mp.get(x.id)||(x.seller_name_raw||"ไม่ระบุร้าน").trim()}
 async function recList(d){shell(hdr(d.title,esc(perTx(d))+(d.sub?" · "+esc(d.sub):""))+skel());wireBack();const my=TOK;let rs;
- let sn=null;try{[rs,sn]=await Promise.all([rcv(d.f,d.t,"id,purchased_at,net_total,seller_name_raw,merchant_id,payment_method_id,receipt_no,notes"),d.store!=null?merchFn():null])}catch(e){log("rl",e);return errView(e,()=>recList(d))}
+ let sn=null;try{[rs,sn]=await Promise.all([rcv(d.f,d.t,"id,purchased_at,net_total,seller_name_raw,merchant_id,payment_method_id,receipt_no,notes"),d.store!=null?merchFn(d.f,d.t):null])}catch(e){log("rl",e);return errView(e,()=>recList(d))}
  if(my!==TOK)return;
  if(d.pm!=null)rs=rs.filter(x=>(x.payment_method_id||"")===d.pm);
  if(d.store!=null)rs=rs.filter(x=>sn(x)===d.store);
