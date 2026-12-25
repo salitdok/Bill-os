@@ -26,7 +26,7 @@ export function buildPriceModel(points, basis = "paid") {
     const q = n(p.qty_base), unit = tot / q;
     let P = byP.get(p.product_id); if (!P) byP.set(p.product_id, P = { product_id: p.product_id, name: p.product_name, dims: {} });
     const D = P.dims[p.unit_code] || (P.dims[p.unit_code] = { unit: p.unit_code, rows: [], months: new Map(), qty: 0, amt: 0 });
-    D.rows.push({ id: p.id, day: p.day_bkk, month: p.month_bkk, at: p.purchased_at, seller: p.seller_name || "", receipt_id: p.receipt_id, receipt_no: p.receipt_no, qty: q, total: tot, unit_price: unit, tax: p.input_tax_status || "unknown", paid_total: n(p.total_paid), pre_total: n(p.total_before_vat) });
+    D.rows.push({ id: p.id, day: p.day_bkk, month: p.month_bkk, at: p.purchased_at, seller: p.seller_name || "", receipt_id: p.receipt_id, receipt_no: p.receipt_no, item_id: p.receipt_item_id, qty: q, total: tot, unit_price: unit, tax: p.input_tax_status || "unknown", paid_total: n(p.total_paid), pre_total: n(p.total_before_vat) });
     D.qty += q; D.amt += tot;
     const M = D.months.get(p.month_bkk) || { month: p.month_bkk, qty: 0, amt: 0, n: 0 }; M.qty += q; M.amt += tot; M.n++; D.months.set(p.month_bkk, M);
   }
