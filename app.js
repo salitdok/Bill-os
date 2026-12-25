@@ -15,8 +15,9 @@ const MSG={purchased_at_required:"ต้องระบุวันที่ซ�
 const msg=e=>{const m=e?.message||String(e);if(/save_receipt_draft/.test(m)&&/(schema cache|does not exist|Could not find)/i.test(m))return MSG.NO_MIGRATION;return Object.entries(MSG).find(([k])=>m.includes(k))?.[1]||m};
 const toast=t=>{if(S.syncWarn&&Date.now()-S.syncWarn<4000&&!/ประวัติราคา/.test(t))t+=" · แต่อัปเดตประวัติราคาไม่สำเร็จ (ซ่อมได้ที่แท็บ ราคา)";const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",3500)};
 const q=async p=>{const{data,error}=await p;if(error)throw error;return data};
-async function run(fn){if(S.busy)return;S.busy=true;document.querySelectorAll("button").forEach(b=>b.disabled=true);
- try{await fn()}catch(e){log("ui",e);toast(msg(e))}finally{S.busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false)}}
+const taskBtns=()=>document.querySelectorAll("button:not(nav button)");
+async function run(fn){if(S.busy)return;S.busy=true;taskBtns().forEach(b=>b.disabled=true);
+ try{await fn()}catch(e){log("ui",e);toast(msg(e))}finally{S.busy=false;taskBtns().forEach(b=>b.disabled=false)}}
 const on=(sel,fn)=>{const e=$(sel);if(e)e.onclick=()=>run(fn)};
 const opts=(a,k,v,sel)=>a.map(x=>`<option value="${x[k]}"${x[k]===sel?" selected":""}>${esc(x[v])}</option>`).join("");
 const ST={draft:"ฉบับร่าง",uploaded:"รอประมวลผล",processing:"กำลังประมวลผล",needs_review:"รอตรวจ",confirmed:"ยืนยันแล้ว",voided:"ยกเลิก",failed:"ล้มเหลว"};
@@ -70,6 +71,7 @@ async function rcv(f,t,sel){if(!/\bid\b/.test(sel))sel+=",id";if(!/\bnotes\b/.te
  if(f)y=y.gte("purchased_at",f+"T00:00:00+07:00");if(t)y=y.lt("purchased_at",addD(t,1)+"T00:00:00+07:00");
  const r=await q(y.range(i,i+999));a=a.concat(r);if(r.length<1000)break;i+=1000}
  const raw=a.filter(x=>x.notes!=="MOCK TEST"),u=uniq(raw,x=>x.id);if(u.length!==raw.length)log("dup","receipt rows de-duplicated: "+(raw.length-u.length));return u}
+async function lineDisc(ids){let c=0;for(let i=0;i<ids.length;i+=50){const d=await q(sb.from("receipt_items").select("line_discount").in("receipt_id",ids.slice(i,i+50)).is("deleted_at",null).gt("line_discount",0));d.forEach(x=>c+=cents(x.line_discount))}return c}
 async function lns(f,t){let a=[],i=0;for(;;){let y=sb.from("v_spend_lines").select("receipt_id,item_id,split_id,purchase_date,category_id,amount_paid").order("item_id").order("split_id",{nullsFirst:true});
  if(f)y=y.gte("purchase_date",f);if(t)y=y.lte("purchase_date",t);const r=await q(y.range(i,i+999));a=a.concat(r);if(r.length<1000)break;i+=1000}
  const u=uniq(a,x=>x.item_id+"|"+(x.split_id??""));if(u.length!==a.length)log("dup","spend lines de-duplicated: "+(a.length-u.length));return u}
@@ -103,6 +105,8 @@ async function home(){const d=S.d||(S.d={p:"month",m:+today().slice(5,7),y:+toda
  const[f,t]=rng(d);shell(loadH("ภาพรวมรายจ่าย"));const my=TOK;let rs,ls;
  try{[rs,ls]=await Promise.all([rcv(f,t,"id,purchased_at,net_total,before_vat_total,vat_total,bill_discount,seller_name_raw,payment_method_id,receipt_no,notes"),lns(f,t)])}catch(e){log("home",e);return errView(e,home)}
  if(my!==TOK)return;
+ let ld=null;try{ld=await lineDisc([...new Set(rs.map(x=>x.id))])}catch(e){log("disc",e)}
+ if(my!==TOK)return;
  const tot=sumC(rs,x=>x.net_total),vat=sumC(rs,x=>x.vat_total),bef=sumC(rs,x=>x.before_vat_total??(Number(x.net_total||0)-Number(x.vat_total||0))),nr=new Set(rs.map(x=>x.id)).size;
  const cn=Object.fromEntries(R.cats.map(c=>[c.id,c.name])),pn=Object.fromEntries(R.pms.map(p=>[p.id,p.name]));
  const bycat=grp(ls,x=>x.category_id||"",x=>x.amount_paid),catSum=sumC(ls,x=>x.amount_paid);
@@ -127,7 +131,7 @@ async function home(){const d=S.d||(S.d={p:"month",m:+today().slice(5,7),y:+toda
  const stItems=bystore.map(([k,v])=>[k,v,{v:"rl",title:"ใบเสร็จ — "+k,sub:"ร้าน: "+k,f,t,store:k,exp:{n:stc.get(k)||0,t:v}}]);
  shell(`<h2>ภาพรวมรายจ่าย</h2><div class="card"><div class="g2"><label>ช่วงเวลา<select id="dp">${sel(PR,d.p)}</select></label>${d.p==="ym"?`<label>เดือน / ปี (พ.ศ.)<div class="g2"><select id="dm">${sel(MN.map((n,i)=>[i+1,n]),d.m)}</select><select id="dy">${sel(yrs,d.y)}</select></div></label>`:""}${d.p==="custom"?`<label>ตั้งแต่<input id="df" type="date" value="${d.f}"></label><label>ถึง<input id="dt" type="date" value="${d.t}"></label>`:""}</div><div class="mute">${f?th(f)+" – "+th(t):"ทุกช่วงเวลา"} · เฉพาะใบเสร็จที่ยืนยันแล้ว นับตามวันที่ซื้อ (เวลาไทย)</div></div>
  <div class="kpi"><div class="card tap" role="button" tabindex="0" data-a="${kA}"><div class="mute">รายจ่ายรวม (จ่ายจริง) <span class="chev">›</span></div><div class="big">${baht(tot)}</div></div><div class="card tap" role="button" tabindex="0" data-a="${kB}"><div class="mute">จำนวนใบเสร็จ <span class="chev">›</span></div><div class="big">${nr}</div></div></div>
- <div class="card">ก่อน VAT <b>${baht(bef)}</b> · VAT <b>${baht(vat)}</b> · ส่วนลดท้ายบิล <b>${baht(sumC(rs,x=>x.bill_discount))}</b></div>
+ <div class="card">ก่อน VAT <b>${baht(bef)}</b> · VAT <b>${baht(vat)}</b> · ${(()=>{const bd=sumC(rs,x=>x.bill_discount);return ld==null?`ส่วนลดท้ายบิล <b>${baht(bd)}</b>`:`ส่วนลดรวม <b>${baht(bd+ld/100)}</b> <span class="mute">(รายสินค้า ${baht(ld/100)} + ท้ายบิล ${baht(bd)})</span>`})()}</div>
  ${keys.length?`<div class="card"><b>${kind==="d"?"รายวัน":"รายเดือน"}</b> <span class="mute">แตะแท่งกราฟเพื่อดูรายละเอียด</span>${chart(m,keys,lab)}</div>`:""}
  <div class="card"><b>แยกตามหมวดหมู่</b> <span class="mute">แตะเพื่อดูรายการสินค้า</span>${tbars(catItems,catSum,A)}${warn}</div>
  <div class="card tap" role="button" tabindex="0" data-a="${ai({v:"sup",f,t})}"><div class="lr"><span class="ll"><b>ผู้ขาย</b> <span class="mute">ยอดจัดซื้อ สัดส่วน เปรียบเทียบราคา</span></span><span class="chev">›</span></div></div><div class="card"><b>แยกตามบัญชีที่ใช้ชำระ</b>${tbars(pmItems,tot,A)}</div><div class="card"><b>แยกตามร้านค้า (10 อันดับ)</b>${tbars(stItems,tot,A)}</div><p class="mute" style="text-align:center">Bill OS v${esc(C.VERSION)}</p>`);
@@ -181,12 +185,13 @@ const needMig=e=>/receipt_item_quantities|ingredient_group|qty_mode|PGRST20|sche
 async function loadProducts(){if(!S.noPU){try{return await q(sb.from("products").select("id,name,ingredient_group,base_unit_id,price_unit").is("deleted_at",null).limit(1000))}catch(e){if(/price_unit/i.test(e?.message||""))S.noPU=true;else throw e}}
  return q(sb.from("products").select("id,name,ingredient_group,base_unit_id").is("deleted_at",null).limit(1000))}
 async function pvLoad(d){const ls=await lns(d.f,d.t),mine=ls.filter(x=>(x.category_id||"")===d.cat),iids=[...new Set(mine.map(x=>x.item_id))],rids=[...new Set(mine.map(x=>x.receipt_id))];
- const[items,receipts,overlays,aliases,products,units]=await Promise.all([fetchIn("receipt_items","id,receipt_id,raw_name,qty,size_text",iids),fetchIn("receipts","id,seller_name_raw,receipt_no",rids),
+ const[items,receipts,overlays,aliases,products,units,merchants]=await Promise.all([fetchIn("receipt_items","id,receipt_id,raw_name,qty,size_text",iids),fetchIn("receipts","id,seller_name_raw,receipt_no,merchant_id",rids),
   fetchIn("receipt_item_quantities","id,receipt_item_id,receipt_id,status,weight_kg,volume_l,pieces,piece_label,source,basis,note",iids,"receipt_item_id"),
   q(sb.from("product_aliases").select("id,product_id,alias_text,pack_qty,pack_unit_id,qty_mode,status").limit(1000)),
   loadProducts(),
-  q(sb.from("units").select("id,code,kind,name_th").is("deleted_at",null))]);
- return{mine,units,products,aliases,model:buildModel({lines:mine,items,receipts,overlays,aliases,products,units})}}
+  q(sb.from("units").select("id,code,kind,name_th").is("deleted_at",null)),
+  q(sb.from("merchants").select("id,name,merged_into").limit(2000)).catch(e=>{log("merchants",e);return[]})]);
+ return{mine,units,products,aliases,model:buildModel({lines:mine,items,receipts,overlays,aliases,products,units,merchants})}}
 async function pvLoadSafe(d){try{return await pvLoad(d)}catch(e){log("pv",e);throw needMig(e)?new Error("ยังไม่ได้รัน migration 012/014 (ปริมาณจัดซื้อ / ประเภทการซื้อ) ใน Supabase หรือโครงสร้างไม่ตรง ("+(e.message||"")+")"):e}}
 const reload=async()=>{const y=window.scrollY;await render(S.v);window.scrollTo(0,y)};
 const upsertQ=async rows=>{for(let i=0;i<rows.length;i+=100)await q(sb.from("receipt_item_quantities").upsert(rows.slice(i,i+100),{onConflict:"receipt_item_id"}));await syncPrice(rows.map(r=>r.receipt_id))};
@@ -302,10 +307,10 @@ const fU=u=>UNIT_LABEL[u]||u,fP=x=>Number(x).toLocaleString("th-TH",{minimumFrac
 const basisBar=()=>{const b=S.pb||"paid";return `<div class="tabs"><button data-pb="paid" class="${b==="paid"?"on":""}">ราคาที่จ่ายจริง (รวม VAT)</button><button data-pb="pre" class="${b==="pre"?"on":""}">ราคาก่อน VAT</button></div>${b==="pre"?`<div class="mute">ราคาก่อน VAT ไม่ใช่ต้นทุนทางบัญชีเสมอไป — ขึ้นกับสิทธิขอภาษีซื้อของรายการนั้น (ดูป้ายสิทธิภาษีในประวัติ)</div>`:`<div class="mute">ราคาที่จ่ายจริง = ยอดหลังส่วนลดของรายการ ÷ ปริมาณที่คุณยืนยันแล้ว</div>`}`};
 const basisW=fn=>document.querySelectorAll("[data-pb]").forEach(b=>b.onclick=()=>{S.pb=b.dataset.pb;fn()});
 function spark(rows,unit){// กราฟเส้นราคาต่อหน่วยตามเวลา (เก่า→ใหม่) SVG ล้วน — v0.8.4.3: เว้นขอบซ้ายสำหรับป้ายราคา และแถวป้ายวันที่แยกจากป้ายราคา ไม่ทับกัน
- const a=[...rows].reverse();if(a.length<2)return `<div class="mute">ต้องมีอย่างน้อย 2 ครั้งจึงแสดงกราฟ</div>`;const W=320,H=140,PL=46,PR=14,PT=14,PB=30,ys=a.map(x=>x.unit_price),lo=Math.min(...ys),hi=Math.max(...ys),sp=hi-lo||1;
+ const a=[...rows].reverse();if(a.length<2)return `<div class="mute">ต้องมีอย่างน้อย 2 ครั้งจึงแสดงกราฟ</div>`;const W=Math.round(Math.min(Math.max((window.innerWidth||360)-72,280),720)),H=150,PL=50,PR=16,PT=14,PB=30,ys=a.map(x=>x.unit_price),lo=Math.min(...ys),hi=Math.max(...ys),sp=hi-lo||1;
  const X=i=>PL+i*(W-PL-PR)/(a.length-1),Y=v=>H-PB-(v-lo)/sp*(H-PB-PT),pts=a.map((x,i)=>`${X(i).toFixed(1)},${Y(x.unit_price).toFixed(1)}`).join(" ");
- return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="กราฟราคาต่อ${fU(unit)}"><line x1="${PL}" y1="${H-PB}" x2="${W-PR}" y2="${H-PB}" stroke="currentColor" opacity=".25"/><polyline points="${pts}" fill="none" stroke="var(--acc,#6ea8fe)" stroke-width="2"/>${a.map((x,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(x.unit_price).toFixed(1)}" r="3" fill="var(--acc,#6ea8fe)"><title>${esc(x.day)} ${fP(x.unit_price)}</title></circle>`).join("")}<text class="yl" x="${PL-6}" y="${(Y(hi)+3).toFixed(1)}" font-size="9" text-anchor="end" fill="currentColor">${fP(hi)}</text><text class="yl" x="${PL-6}" y="${(Y(lo)+3).toFixed(1)}" font-size="9" text-anchor="end" fill="currentColor">${fP(lo)}</text><text class="xl" x="${PL}" y="${H-8}" font-size="9" text-anchor="start" fill="currentColor">${esc(a[0].day)}</text><text class="xl" x="${W-PR}" y="${H-8}" font-size="9" text-anchor="end" fill="currentColor">${esc(a[a.length-1].day)}</text></svg>`}
-function dimHtml(D,basis){const L=fU(D.unit),m=D.monthly,mm=Object.fromEntries(D.mom.map(x=>[x.month,x.pct]));
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:190px" role="img" aria-label="กราฟราคาต่อ${fU(unit)}"><line x1="${PL}" y1="${H-PB}" x2="${W-PR}" y2="${H-PB}" stroke="currentColor" opacity=".25"/><polyline points="${pts}" fill="none" stroke="var(--acc,#6ea8fe)" stroke-width="2"/>${a.map((x,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(x.unit_price).toFixed(1)}" r="3" fill="var(--acc,#6ea8fe)"><title>${esc(x.day)} ${fP(x.unit_price)}</title></circle>`).join("")}<text class="yl" x="${PL-6}" y="${(Y(hi)+3).toFixed(1)}" font-size="11" text-anchor="end" fill="currentColor">${fP(hi)}</text><text class="yl" x="${PL-6}" y="${(Y(lo)+3).toFixed(1)}" font-size="11" text-anchor="end" fill="currentColor">${fP(lo)}</text><text class="xl" x="${PL}" y="${H-8}" font-size="11" text-anchor="start" fill="currentColor">${esc(a[0].day)}</text><text class="xl" x="${W-PR}" y="${H-8}" font-size="11" text-anchor="end" fill="currentColor">${esc(a[a.length-1].day)}</text></svg>`}
+function dimHtml(D,basis,noHist){const L=fU(D.unit),m=D.monthly,mm=Object.fromEntries(D.mom.map(x=>[x.month,x.pct]));
  return `<div class="card"><b>ราคาต่อ${L}</b>
  <div class="g2 pvs"><div><div class="mute">ซื้อล่าสุด (${esc(D.latest.day)})</div><div class="big2">${fP(D.latest.unit_price)} <small>บาท/${L}</small></div><div class="mute">${esc(D.latest.seller||"ไม่ระบุร้าน")}</div></div><div><div class="mute">เฉลี่ยถ่วงน้ำหนักทั้งหมด</div><div class="big2">${fP(D.avg_all)} <small>บาท/${L}</small></div></div></div>
  <div>ต่ำสุด <b>${fP(D.min.unit_price)}</b> (${esc(D.min.day)} · ${esc(D.min.seller||"ไม่ระบุร้าน")}) · สูงสุด <b>${fP(D.max.unit_price)}</b> (${esc(D.max.day)} · ${esc(D.max.seller||"ไม่ระบุร้าน")})</div>
@@ -313,7 +318,7 @@ function dimHtml(D,basis){const L=fU(D.unit),m=D.monthly,mm=Object.fromEntries(D
  <div class="mute" style="margin-top:8px">เฉลี่ยรายเดือน (ถ่วงน้ำหนัก = ยอดรวม ÷ ปริมาณรวม · เดือนตามเวลาไทย)</div>
  <table class="pt"><tr><th>เดือน</th><th>บาท/${L}</th><th>ปริมาณ</th><th>vs เดือนก่อน</th></tr>${[...m].reverse().map(x=>`<tr><td>${esc(x.month)}</td><td>${fP(x.avg)}</td><td>${fmtN(x.qty)} ${L} (${x.n} ครั้ง)</td><td>${mm[x.month]==null?"–":(mm[x.month]>0?"▲ +":mm[x.month]<0?"▼ ":"")+mm[x.month].toFixed(2)+"%"}</td></tr>`).join("")}</table>
  <div class="mute">"–" = ไม่มีข้อมูลเดือนก่อนหน้า จึงไม่เทียบ</div>
- <b style="display:block;margin-top:8px">ประวัติการซื้อ</b>${D.rows.map(x=>`<div class="row tap" role="button" tabindex="0" data-rid="${x.receipt_id}"><div style="min-width:0;word-break:break-word"><div>${esc(x.day)} · ${esc(x.seller||"ไม่ระบุร้าน")}${x.receipt_no?" · เลขที่ "+esc(x.receipt_no):""}</div><div class="mute">${fmtN(x.qty)} ${L} · ${baht(x.total)} <span class="tag">${esc(TAXL[x.tax]||x.tax)}</span></div></div><div style="text-align:right;white-space:nowrap"><b>${fP(x.unit_price)}</b>/${L}<span class="chev">›</span></div></div>`).join("")}</div>`}
+ ${noHist?"":`<b style="display:block;margin-top:8px">ประวัติการซื้อ</b>`}${noHist?"":D.rows.map(x=>`<div class="row tap" role="button" tabindex="0" data-rid="${x.receipt_id}"><div style="min-width:0;word-break:break-word"><div>${esc(x.day)} · ${esc(x.seller||"ไม่ระบุร้าน")}${x.receipt_no?" · เลขที่ "+esc(x.receipt_no):""}</div><div class="mute">${fmtN(x.qty)} ${L} · ${baht(x.total)} <span class="tag">${esc(TAXL[x.tax]||x.tax)}</span></div></div><div style="text-align:right;white-space:nowrap"><b>${fP(x.unit_price)}</b>/${L}<span class="chev">›</span></div></div>`).join("")}</div>`}
 async function loadPoints(pids){if(!pids.length)return[];return fetchIn("v_price_points",PCOLS,pids,"product_id")}
 async function priceStatus(){try{return await q(sb.rpc("price_history_status",{p_workspace_id:S.ws}))}catch(e){log("pstatus",e);if(noPriceMig(e)){S.noPrice=true;return null}throw e}}
 async function priceView(d){const sub=esc(perTx(d));shell(hdr("หมวด: "+d.name,sub)+catTabs(d)+skel());wireBack();tabsW(d);const my=TOK;let r,lk,pts,st;
@@ -337,7 +342,7 @@ async function unresFor(p){try{const ids=new Set(p.items.map(i=>i.item_id)),rows
 function unresRows(U){document.querySelectorAll("[data-iid]").forEach(e=>{const c=U.get(e.dataset.iid);if(!c||e.querySelector("[data-why]"))return;const h=e.firstElementChild;if(h)h.insertAdjacentHTML("beforeend",`<div class="mute t-pend-txt" data-why>ไม่เข้าประวัติราคา: ${esc(unresText(c))}</div>`)})}
 async function priceCard(p){const box=$("#pcard");if(!box||!p.id||S.noPrice)return;try{const pts=await loadPoints([p.id]),M=buildPriceModel(pts,S.pb||"paid")[0],my=TOK;if(my!==TOK||!$("#pcard"))return;
   const dims=M?Object.values(M.dims):[],U=await unresFor(p);
-  $("#pcard").innerHTML=`<b style="display:block;margin:4px 0">ประวัติราคาจัดซื้อ</b>${basisBar()}${dims.length>1?`<div class="mute">สินค้านี้มีประวัติราคาหลายหน่วย ระบบแสดงแยกตามหน่วย ไม่รวมหรือเปรียบเทียบข้ามหน่วย</div>`:""}${dims.length?dims.map(D=>dimHtml(D)).join(""):`<div class="card"><p class="mute">${U.size?`ยังไม่มีประวัติราคา — มี ${U.size} รายการที่มีปริมาณหลายชนิดแต่ระบุหน่วยหลักไม่ได้ (ดูเหตุผลที่แต่ละรายการในประวัติการซื้อด้านล่าง) ปริมาณที่คุณยืนยันไว้ยังอยู่ครบ`:"ยังไม่มีประวัติราคา — ต้องผูกสินค้าและยืนยันปริมาณ และใบเสร็จต้องยืนยันแล้ว"}</p></div>`}`;
+  $("#pcard").innerHTML=`<b style="display:block;margin:4px 0">ประวัติราคาจัดซื้อ</b>${basisBar()}${dims.length>1?`<div class="mute">สินค้านี้มีประวัติราคาหลายหน่วย ระบบแสดงแยกตามหน่วย ไม่รวมหรือเปรียบเทียบข้ามหน่วย</div>`:""}${dims.length?dims.map(D=>dimHtml(D,0,1)).join(""):`<div class="card"><p class="mute">${U.size?`ยังไม่มีประวัติราคา — มี ${U.size} รายการที่มีปริมาณหลายชนิดแต่ระบุหน่วยหลักไม่ได้ (ดูเหตุผลที่แต่ละรายการในประวัติการซื้อด้านล่าง) ปริมาณที่คุณยืนยันไว้ยังอยู่ครบ`:"ยังไม่มีประวัติราคา — ต้องผูกสินค้าและยืนยันปริมาณ และใบเสร็จต้องยืนยันแล้ว"}</p></div>`}`;
   await supCmp(p,$("#pcard"));
   unresRows(U);basisW(()=>priceCard(p));rowW()}catch(e){log("pcard",e);if(noPriceMig(e)){S.noPrice=true;box.innerHTML=`<div class="mute">${NOMIG3}</div>`}else box.innerHTML=`<div class="warn">โหลดประวัติราคาไม่สำเร็จ: ${esc(msg(e))}</div>`}}
 

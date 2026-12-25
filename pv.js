@@ -7,7 +7,8 @@ const has=q=>q&&(q.weight_kg!=null||q.volume_l!=null||q.pieces!=null);
 function packSuggest(alias,units,qty){if(!alias||alias.pack_qty==null||!alias.pack_unit_id)return null;if(!Number.isInteger(Number(qty))||!(qty>0))return null;
  const u=units.get(alias.pack_unit_id);if(!u)return null;const t=Number(alias.pack_qty)*Number(qty);
  switch(u.code){case"kg":return{weight_kg:r3(t)};case"g":return{weight_kg:r3(t/1000)};case"l":return{volume_l:r3(t)};case"ml":return{volume_l:r3(t/1000)};case"pcs":return{pieces:t,piece_label:"ชิ้น"};default:return null}}
-export function buildModel({lines,items,receipts,overlays,aliases,products,units}){
+export function buildModel({lines,items,receipts,overlays,aliases,products,units,merchants=[]}){
+ const mer=new Map(merchants.map(m=>[m.id,m])),mname=id=>{let m=mer.get(id),n=0;while(m&&m.merged_into&&mer.has(m.merged_into)&&n++<5)m=mer.get(m.merged_into);return m?.name||""};
  const im=new Map(items.map(i=>[i.id,i])),rm=new Map(receipts.map(r=>[r.id,r])),om=new Map(overlays.map(o=>[o.receipt_item_id,o]));
  const um=new Map(units.map(u=>[u.id,u])),pm=new Map(products.map(p=>[p.id,p])),am=new Map();
  // match on alias_text with the app's own normKey: DB column alias_normalized is GENERATED (expression owned by the DB), so the client never relies on it
@@ -18,7 +19,7 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
  const recs=[];
  for(const x of L.values()){
   const it=im.get(x.item_id)||{},name=it.raw_name||"(ไม่พบชื่อสินค้า)",key=normKey(name),ov=om.get(x.item_id),al=am.get(key),pr=al?pm.get(al.product_id):null,r=rm.get(x.receipt_id)||{};
-  const rec={item_id:x.item_id,receipt_id:x.receipt_id,date:x.date,amountC:x.amountC,name,qty:it.qty==null?null:Number(it.qty),seller:r.seller_name_raw||"",receipt_no:r.receipt_no||"",split:x.split,
+  const rec={item_id:x.item_id,receipt_id:x.receipt_id,date:x.date,amountC:x.amountC,name,qty:it.qty==null?null:Number(it.qty),seller:(r.merchant_id&&mname(r.merchant_id))||r.seller_name_raw||"",receipt_no:r.receipt_no||"",split:x.split,
    q:null,state:"pending",basis:"",reason:"",suggest:null,auto:null,overlay:ov||null,
    product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id}:{key:"n:"+key,name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
   const ptxt=name+(it.size_text?" "+it.size_text:"");

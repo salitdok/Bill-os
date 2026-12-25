@@ -7,7 +7,7 @@ const LABEL=[[/ชาม|ถ้วย|แก้ว|จาน|ถุง|ฝา|�
 const lab=n=>(LABEL.find(([r])=>r.test(n))||[0,"ชิ้น"])[1];
 const num=x=>Number(x);
 export function parseQty(name,qty,mode){
- const q=Number(qty);let s=String(name||"").normalize("NFKC").replace(/[×✕✖]/g,"x").replace(/,/g,"");
+ const q=Number(qty);let s=String(name||"").normalize("NFKC").replace(/[×✕✖]/g,"x").replace(/\*(?=\s*\d)/g,"x").replace(/,/g,"");
  if(!(q>0))return pend("จำนวนซื้อไม่ถูกต้อง");
  // ประเภทการซื้อที่ผู้ใช้กำหนดไว้กับชื่อสินค้า (จำไว้ใน product_aliases.qty_mode) ชนะการเดาจากชื่อ
  if(mode==="variable_weight")return{status:"auto",weight_kg:round3(q),volume_l:null,pieces:null,piece_label:null,capacity_ml:null,basis:`น้ำหนักจริงตามใบเสร็จ ${round3(q)} กก. (ไม่คูณขนาดในชื่อ)`,reason:""};

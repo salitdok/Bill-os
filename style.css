@@ -2,14 +2,14 @@
 @media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#181e26;--ink:#eef1f5;--mute:#98a2b3;--line:#2a323d;--ac:#5cc8b0;--acf:#06201a;--bad:#f97066}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 main{max-width:920px;margin:0 auto;padding:16px}
-nav{display:flex;gap:4px;align-items:center;padding:10px 16px;max-width:920px;margin:0 auto;position:sticky;top:0;background:var(--bg)}
+nav{display:flex;gap:4px;align-items:center;padding:10px 16px;max-width:920px;margin:0 auto;position:sticky;top:0;z-index:5;background:var(--bg)}
 nav b{margin-right:auto;font-weight:600}nav button{background:none;border:0;color:var(--mute);padding:8px 10px;border-radius:8px;font:inherit}nav button.on{color:var(--ink);box-shadow:inset 0 -2px var(--ac)}
 h2{font-size:20px;margin:8px 0 12px}.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
 .big{font-size:30px;font-weight:600;font-variant-numeric:tabular-nums}.mute{color:var(--mute);font-size:14px}.kpi{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 label{display:block;font-size:14px;color:var(--mute);margin-bottom:10px}input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px}
 input[type=checkbox]{width:auto;min-height:0}.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 button.p,button.s,button.d{font:inherit;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-button.p{background:var(--ac);color:var(--acf);border-color:var(--ac);font-weight:600}button.d{color:var(--bad)}button:disabled{opacity:.5}
+button.p{background:var(--ac);color:var(--acf);border-color:var(--ac);font-weight:600}button.d{color:var(--bad)}button:disabled{opacity:.5}nav button:disabled{opacity:1}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.row{display:flex;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .tag{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 8px;color:var(--mute)}.tag.ok{color:var(--ac);border-color:var(--ac)}
 .it{display:grid;grid-template-columns:2fr .6fr 1fr 1fr 1.2fr 1.2fr auto;gap:6px;margin-bottom:8px}
