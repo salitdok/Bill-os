@@ -1,0 +1,72 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bill OS — Image Vault (เข้ารหัส/ตรวจ/กู้รูปใบเสร็จ)</title>
+<style>
+body{font-family:-apple-system,"Thonburi",sans-serif;background:#101719;color:#e9f1ef;margin:0;padding:16px;max-width:720px;margin:auto}
+h1{font-size:20px}h2{font-size:16px;margin:0 0 8px}.c{background:#1c272b;border-radius:14px;padding:14px;margin:12px 0}
+label{display:block;margin:8px 0;font-size:14px}input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #334;background:#0e1315;color:#fff;font-size:16px}
+button{padding:12px 16px;border:0;border-radius:10px;background:#3bbf9f;color:#04201a;font-size:16px;font-weight:600;margin:6px 6px 0 0}button:disabled{opacity:.4}
+.m{color:#9fb3ae;font-size:13px}pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:#0e1315;padding:8px;border-radius:8px;max-height:260px;overflow:auto}.ok{color:#5be3b8}.bad{color:#ff7d8f}
+</style></head><body>
+<h1>Bill OS — Image Vault</h1>
+<p class="m">เครื่องมือออฟไลน์ไฟล์เดียว ทำงานในเบราว์เซอร์ของคุณเท่านั้น ไม่ส่งไฟล์หรือรหัสผ่านไปที่ใด ไม่มี Secret ในไฟล์นี้ ใช้เข้ารหัส AES-256-GCM (คีย์จากรหัสผ่านด้วย PBKDF2-SHA256 600,000 รอบ) <b>ห้ามส่งรหัสผ่านในแชท และห้ามเก็บรหัสผ่านไว้ในไฟล์เดียวกับชุดสำรอง</b> ถ้ารหัสผ่านหาย จะกู้ชุดสำรองไม่ได้</p>
+<div class="c"><h2>1) เข้ารหัสรูปใบเสร็จ</h2>
+<p class="m">เลือกรูปที่ดาวน์โหลดจาก Supabase Storage (bucket receipts) → ได้ไฟล์ .billvault หนึ่งไฟล์ พร้อมรายการ sha256 ของทุกรูป หลังเข้ารหัสเสร็จและตรวจผ่านแล้ว จึงลบสำเนารูปที่ไม่เข้ารหัสออกจาก iCloud/Files</p>
+<label>เลือกรูป (หลายไฟล์ได้)<input id="ef" type="file" multiple></label>
+<label>รหัสผ่านถอดรหัส (อย่างน้อย 12 ตัวอักษร)<input id="p1" type="password" autocomplete="new-password"></label>
+<label>ยืนยันรหัสผ่าน<input id="p2" type="password" autocomplete="new-password"></label>
+<button id="eb">เข้ารหัสและดาวน์โหลด</button><div id="eo" class="m"></div></div>
+<div class="c"><h2>2) ตรวจ / กู้รูป</h2>
+<p class="m">เลือกไฟล์ .billvault + รหัสผ่าน ระบบถอดรหัสและตรวจ sha256 ทุกรูป (ผิดรหัสหรือไฟล์ถูกแก้ = ไม่ผ่าน) แล้วดาวน์โหลดรูปทั้งหมดเป็น .zip เพื่อนำไปอัปโหลดกลับ</p>
+<label>ไฟล์ .billvault<input id="df" type="file"></label>
+<label>รหัสผ่าน<input id="dp" type="password" autocomplete="current-password"></label>
+<button id="db">ถอดรหัสและตรวจ</button><button id="dz" disabled>ดาวน์โหลดรูปทั้งหมด (.zip)</button><div id="do" class="m"></div><pre id="dl" hidden></pre></div>
+<script>
+const MAGIC=new TextEncoder().encode("BILLVAULT1\n"),ITER=600000,enc=new TextEncoder(),dec=new TextDecoder();
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+const sha=async b=>hex(await crypto.subtle.digest("SHA-256",b));
+async function key(pw,salt,iter){const k=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function seal(files,pw){ // files:[{name,bytes:Uint8Array}] → Uint8Array
+  const hdr=[];for(const f of files)hdr.push({name:f.name,size:f.bytes.length,sha256:await sha(f.bytes)});
+  const hb=enc.encode(JSON.stringify({v:1,created:new Date().toISOString(),files:hdr}));
+  const total=4+hb.length+files.reduce((s,f)=>s+f.bytes.length,0),pl=new Uint8Array(total);
+  new DataView(pl.buffer).setUint32(0,hb.length);pl.set(hb,4);let o=4+hb.length;for(const f of files){pl.set(f.bytes,o);o+=f.bytes.length}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(pw,salt,ITER),pl));
+  const out=new Uint8Array(MAGIC.length+4+16+12+ct.length);let p=0;out.set(MAGIC,p);p+=MAGIC.length;new DataView(out.buffer).setUint32(p,ITER);p+=4;out.set(salt,p);p+=16;out.set(iv,p);p+=12;out.set(ct,p);
+  return{bytes:out,list:hdr}}
+async function open(buf,pw){ // → {files:[{name,bytes,ok}],list}
+  const u=new Uint8Array(buf);for(let i=0;i<MAGIC.length;i++)if(u[i]!==MAGIC[i])throw new Error("ไม่ใช่ไฟล์ .billvault ของ Bill OS");
+  let p=MAGIC.length;const iter=new DataView(u.buffer,u.byteOffset).getUint32(p);p+=4;if(iter<100000||iter>5000000)throw new Error("ไฟล์เสียหาย");
+  const salt=u.slice(p,p+16);p+=16;const iv=u.slice(p,p+12);p+=12;
+  let pl;try{pl=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},await key(pw,salt,iter),u.slice(p)))}catch(e){throw new Error("รหัสผ่านไม่ถูกต้อง หรือไฟล์ถูกแก้ไข/เสียหาย")}
+  const hl=new DataView(pl.buffer).getUint32(0),h=JSON.parse(dec.decode(pl.slice(4,4+hl)));let o=4+hl;const files=[];
+  for(const m of h.files){const b=pl.slice(o,o+m.size);o+=m.size;files.push({name:m.name,bytes:b,ok:(await sha(b))===m.sha256&&b.length===m.size,sha256:m.sha256})}
+  return{files,list:h.files}}
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=b=>{let c=~0;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(~c)>>>0};
+function zip(files){const parts=[],cd=[];let off=0;const u16=v=>[v&255,v>>8&255],u32=v=>[v&255,v>>8&255,v>>16&255,v>>24&255];
+  for(const f of files){const n=enc.encode(f.name),c=crc(f.bytes);
+    const lh=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(f.bytes.length),...u32(f.bytes.length),...u16(n.length),...u16(0),...n]);
+    parts.push(lh,f.bytes);
+    cd.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(f.bytes.length),...u32(f.bytes.length),...u16(n.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off),...n]));
+    off+=lh.length+f.bytes.length}
+  const cs=cd.reduce((s,x)=>s+x.length,0);const end=new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cs),...u32(off),0,0]);
+  return new Blob([...parts,...cd,end],{type:"application/zip"})}
+const save=(blob,name)=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000)};
+const $=s=>document.querySelector(s);let restored=null;
+$("#eb").onclick=async()=>{const o=$("#eo");try{
+  const fs=[...$("#ef").files],p1=$("#p1").value,p2=$("#p2").value;
+  if(!fs.length)throw new Error("ยังไม่ได้เลือกรูป");if(p1.length<12)throw new Error("รหัสผ่านสั้นเกินไป (อย่างน้อย 12 ตัวอักษร)");if(p1!==p2)throw new Error("รหัสผ่านสองช่องไม่ตรงกัน");
+  if(fs.reduce((s,f)=>s+f.size,0)>300*1048576)throw new Error("รวมเกิน 300 MB — แบ่งเป็นหลายชุด");
+  o.textContent="กำลังเข้ารหัส…";const files=[];for(const f of fs)files.push({name:f.name,bytes:new Uint8Array(await f.arrayBuffer())});
+  const r=await seal(files,p1);save(new Blob([r.bytes]),"bill-os-images-"+new Date().toISOString().slice(0,10)+".billvault");
+  o.innerHTML=`<span class="ok">เข้ารหัสแล้ว ${r.list.length} รูป</span> — ต่อไปให้ทำข้อ 2 เพื่อตรวจชุดที่ได้ก่อนลบสำเนาเดิม`}catch(e){o.innerHTML=`<span class="bad">${e.message}</span>`}};
+$("#db").onclick=async()=>{const o=$("#do"),l=$("#dl");$("#dz").disabled=true;l.hidden=true;try{
+  const f=$("#df").files[0];if(!f)throw new Error("ยังไม่ได้เลือกไฟล์ .billvault");if(!$("#dp").value)throw new Error("ยังไม่ได้ใส่รหัสผ่าน");
+  o.textContent="กำลังถอดรหัสและตรวจ…";const r=await open(await f.arrayBuffer(),$("#dp").value);
+  const bad=r.files.filter(x=>!x.ok);l.hidden=false;l.textContent=r.files.map(x=>(x.ok?"OK  ":"ผิด ")+x.sha256+"  "+x.name).join("\n");
+  if(bad.length){o.innerHTML=`<span class="bad">ไม่ผ่าน: ${bad.length} จาก ${r.files.length} รูป sha256 ไม่ตรง</span>`;return}
+  restored=r.files;$("#dz").disabled=false;o.innerHTML=`<span class="ok">ผ่านทั้งหมด ${r.files.length} รูป (ถอดรหัสได้ และ sha256 ตรงทุกรูป)</span>`}catch(e){o.innerHTML=`<span class="bad">${e.message}</span>`}};
+$("#dz").onclick=()=>{if(restored)save(zip(restored),"bill-os-images-restored.zip")};
+window.__vault={seal,open,zip,sha};
+</script></body></html>
