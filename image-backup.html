@@ -1,0 +1,228 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://zdppukcnkpcnvhzmvyzk.supabase.co https://zdppukcnkpcnvhzmvyzk.storage.supabase.co 'self'; base-uri 'none'; form-action 'none'">
+<title>Bill OS — Image Backup (ผู้ดูแลเท่านั้น)</title>
+<style>
+body{font-family:-apple-system,"Thonburi",sans-serif;background:#101719;color:#e9f1ef;margin:0;padding:16px;max-width:760px;margin:auto}
+h1{font-size:20px}h2{font-size:16px;margin:0 0 8px}.c{background:#1c272b;border-radius:14px;padding:14px;margin:12px 0}
+label{display:block;margin:8px 0;font-size:14px}input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #334;background:#0e1315;color:#fff;font-size:16px}
+button{padding:12px 16px;border:0;border-radius:10px;background:#3bbf9f;color:#04201a;font-size:16px;font-weight:600;margin:6px 6px 0 0}button:disabled{opacity:.4}button.s{background:#34464c;color:#e9f1ef}
+.m{color:#9fb3ae;font-size:13px}.ok{color:#5be3b8}.bad{color:#ff8a80}.warn{color:#ffd37a}pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:#0e1315;padding:8px;border-radius:8px;max-height:240px;overflow:auto}
+.hide{display:none}img.qr{background:#fff;padding:8px;border-radius:8px;width:200px;height:200px}code{word-break:break-all}
+</style></head><body>
+<h1>Bill OS — Image Backup</h1>
+<p class="m">เครื่องมือภายในสำหรับผู้ดูแลที่ได้รับอนุญาตเท่านั้น ดาวน์โหลดรูปใบเสร็จทั้งหมดเป็นชุด ตรวจ SHA-256 ทุกรูป แล้วเข้ารหัสบนเครื่องนี้ (AES-256-GCM เหมือน Image Vault) หน้านี้ไม่โหลด JavaScript จากภายนอกและไม่มี Secret ไม่แก้หรือลบรูปต้นฉบับ รูปที่ยังไม่เข้ารหัสอยู่ในหน่วยความจำของแท็บนี้เท่านั้น ห้ามส่งรหัสผ่านในแชท</p>
+<div class="c" id="s0"><h2>1) การเข้าสู่ระบบ</h2><div id="s0o" class="m">กำลังตรวจ…</div><button id="pr" class="s hide">ตรวจด่านสิทธิ์ (ทดสอบคำขอตรง)</button><pre id="po" class="hide"></pre></div>
+<div class="c hide" id="s1"><h2>2) ยืนยันตัวตน 2 ชั้น (MFA)</h2><div id="s1b"></div><div id="s1o" class="m"></div></div>
+<div class="c hide" id="s2"><h2>3) สำรองรูปทั้งหมด</h2>
+<div id="gate" class="m warn"></div><div id="gt"></div>
+<label>รหัสผ่านเข้ารหัส (อย่างน้อย 12 ตัวอักษร เก็บแยกจากไฟล์สำรอง)<input id="p1" type="password" autocomplete="new-password"></label>
+<label>ยืนยันรหัสผ่าน<input id="p2" type="password" autocomplete="new-password"></label>
+<label>ขนาดชุดสูงสุด (MB) — ค่าเริ่มต้น 100 ปรับลดได้ถ้า Safari ช้า/หน่วยความจำเต็ม<input id="vm" type="number" min="1" max="200" value="100"></label>
+<button id="go">เริ่มสำรอง</button><button id="addf" class="s">เพิ่มตัวยืนยันที่สอง</button>
+<div id="o" class="m"></div><div id="act"></div><pre id="log" class="hide"></pre></div>
+<div class="c hide" id="s3"><h2>4) ยืนยันไฟล์สำรองที่บันทึกไว้ (ขั้นสุดท้าย)</h2>
+<p class="m">เลือกไฟล์ .billvault ทั้งหมดของการสำรองครั้งนั้นจากแอป Files (ไฟล์ที่ Safari บันทึกไว้จริง) + รหัสผ่าน ระบบถอดรหัสและตรวจ SHA-256 ทุกรูป ชุดครบทุกลำดับ ไม่มีรูปซ้ำ และจำนวนตรงกับรายการต้นทาง จึงถือว่าสำรองสำเร็จ</p>
+<label>ไฟล์ .billvault (เลือกได้หลายไฟล์)<input id="vf" type="file" multiple></label>
+<label>รหัสผ่าน<input id="vp" type="password" autocomplete="current-password"></label>
+<button id="vb">ตรวจไฟล์ที่บันทึกไว้</button><div id="vo" class="m"></div></div>
+<script>
+const CONFIG={SUPABASE_URL:"https://zdppukcnkpcnvhzmvyzk.supabase.co",SUPABASE_KEY:"sb_publishable_qOl6G3lU2-8206bPXOAZFw_cD1Xtg3O"};
+const MAGIC=new TextEncoder().encode("BILLVAULT1\n"),ITER=600000,enc=new TextEncoder(),dec=new TextDecoder();
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+const sha=async b=>hex(await crypto.subtle.digest("SHA-256",b));
+async function key(pw,salt,iter){const k=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function seal(files,pw){ // files:[{name,bytes:Uint8Array}] → Uint8Array
+  const hdr=[];for(const f of files)hdr.push({name:f.name,size:f.bytes.length,sha256:await sha(f.bytes)});
+  const hb=enc.encode(JSON.stringify({v:1,created:new Date().toISOString(),files:hdr}));
+  const total=4+hb.length+files.reduce((s,f)=>s+f.bytes.length,0),pl=new Uint8Array(total);
+  new DataView(pl.buffer).setUint32(0,hb.length);pl.set(hb,4);let o=4+hb.length;for(const f of files){pl.set(f.bytes,o);o+=f.bytes.length}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(pw,salt,ITER),pl));
+  const out=new Uint8Array(MAGIC.length+4+16+12+ct.length);let p=0;out.set(MAGIC,p);p+=MAGIC.length;new DataView(out.buffer).setUint32(p,ITER);p+=4;out.set(salt,p);p+=16;out.set(iv,p);p+=12;out.set(ct,p);
+  return{bytes:out,list:hdr}}
+async function open(buf,pw){ // → {files:[{name,bytes,ok}],list}
+  const u=new Uint8Array(buf);for(let i=0;i<MAGIC.length;i++)if(u[i]!==MAGIC[i])throw new Error("ไม่ใช่ไฟล์ .billvault ของ Bill OS");
+  let p=MAGIC.length;const iter=new DataView(u.buffer,u.byteOffset).getUint32(p);p+=4;if(iter<100000||iter>5000000)throw new Error("ไฟล์เสียหาย");
+  const salt=u.slice(p,p+16);p+=16;const iv=u.slice(p,p+12);p+=12;
+  let pl;try{pl=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},await key(pw,salt,iter),u.slice(p)))}catch(e){throw new Error("รหัสผ่านไม่ถูกต้อง หรือไฟล์ถูกแก้ไข/เสียหาย")}
+  const hl=new DataView(pl.buffer).getUint32(0),h=JSON.parse(dec.decode(pl.slice(4,4+hl)));let o=4+hl;const files=[];
+  for(const m of h.files){const b=pl.slice(o,o+m.size);o+=m.size;files.push({name:m.name,bytes:b,ok:(await sha(b))===m.sha256&&b.length===m.size,sha256:m.sha256})}
+  return{files,list:h.files}}
+
+const $=s=>document.querySelector(s),show=(id,v=true)=>$(id).classList.toggle("hide",!v);
+const MAXIDS=20,MAXB=60*1048576,UNK=8*1048576,CONC=3;
+const U=CONFIG.SUPABASE_URL,K=CONFIG.SUPABASE_KEY,SK="sb-"+new URL(U).hostname.split(".")[0]+"-auth-token";
+let busy=false,facs=[];
+const PK="bb_proved",proved=()=>{try{return JSON.parse(localStorage.getItem(PK)||"{}")}catch(e){return{}}},markProved=id=>{const p=proved();p[id]=Date.now();try{localStorage.setItem(PK,JSON.stringify(p))}catch(e){}},nproved=()=>{const p=proved();return facs.filter(f=>p[f.id]).length},fname=f=>(f.friendly_name||("ตัวยืนยัน "+String(f.id).slice(0,8)));
+const say=(sel,t,cls="")=>{const e=$(sel);e.className="m "+cls;e.textContent=t};
+const jwtp=t=>{try{const b=String(t).split(".")[1].replace(/-/g,"+").replace(/_/g,"/");return JSON.parse(atob(b+"=".repeat((4-b.length%4)%4)))}catch(e){return{}}};
+function loadS(){try{const s=JSON.parse(localStorage.getItem(SK)||"null");return s&&s.access_token&&s.refresh_token?s:null}catch(e){return null}}
+function saveS(t){const s=loadS()||{};s.access_token=t.access_token;s.refresh_token=t.refresh_token;s.expires_in=t.expires_in||3600;s.expires_at=Math.floor(Date.now()/1000)+s.expires_in;s.token_type="bearer";if(t.user)s.user=t.user;localStorage.setItem(SK,JSON.stringify(s));return s} // เขียนกลับ session เดียวกับแอป เพื่อไม่ให้ refresh token ของแอปเสีย
+async function api(path,o={}){const r=await fetch(U+path,{method:o.method||"POST",headers:{apikey:K,"Content-Type":"application/json",Authorization:"Bearer "+(o.token||K)},body:o.body?JSON.stringify(o.body):undefined,cache:"no-store"});let j=null;try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}
+const LOCK="lock:"+SK; // ชื่อ lock เดียวกับที่ supabase-js ในแอปใช้ เพื่อไม่ให้ refresh token ชนกัน
+const withLock=fn=>(navigator.locks&&navigator.locks.request)?navigator.locks.request(LOCK,fn):fn();
+const stale=x=>!(x&&x.expires_at&&x.expires_at-60>Date.now()/1000);
+let rf=null;
+async function tok(){const s=loadS();if(!s)return null;if(!stale(s))return s.access_token;
+  if(!rf)rf=withLock(async()=>{const c=loadS();if(!c)return null;
+    if(!stale(c))return c.access_token; // แอป/แท็บอื่น refresh ไปแล้ว: ใช้ของเขา ไม่ refresh ซ้ำ ไม่เขียนทับ
+    const r=await api("/auth/v1/token?grant_type=refresh_token",{body:{refresh_token:c.refresh_token}});
+    if(!r.ok||!r.j||!r.j.access_token)return null;return saveS(r.j).access_token}).finally(()=>{rf=null});
+  return rf}
+async function callFn(body){
+  const t=await tok();if(!t)throw new Error("ยังไม่ได้เข้าสู่ระบบ หรือเซสชันหมดอายุ");
+  const r=await api("/functions/v1/backup-images",{body,token:t});
+  if(!r.ok){const code=(r.j&&r.j.error)||"";const m={mfa_required:"บัญชีนี้ยังไม่ผ่านการยืนยัน 2 ชั้น (MFA)",forbidden:"บัญชีนี้ไม่ใช่ผู้ดูแลที่ได้รับอนุญาต",not_authenticated:"ยังไม่ได้เข้าสู่ระบบ หรือเซสชันหมดอายุ",rate_limited:"ส่งคำขอถี่เกินไป รอสักครู่แล้วลองใหม่",batch_too_large:"ชุดดาวน์โหลดใหญ่เกินกำหนด"};throw new Error(m[code]||("เรียกบริการไม่สำเร็จ ("+(code||r.status)+")"))}
+  return r.j}
+function clearMfa(){const b=$("#s1b");b.innerHTML="";const c=$("#mc");if(c)c.value=""} // ล้าง QR / รหัสลับ / OTP ออกจาก DOM
+async function verifyFactor(id,code){const t=await tok();const ch=await api("/auth/v1/factors/"+id+"/challenge",{token:t});if(!ch.ok)throw 0;const vr=await api("/auth/v1/factors/"+id+"/verify",{token:t,body:{challenge_id:ch.j.id,code}});if(!vr.ok||!vr.j.access_token)throw 0;await withLock(async()=>saveS(vr.j));markProved(id)}
+async function userFactors(t){const u=await api("/auth/v1/user",{method:"GET",token:t});return(u.ok&&u.j&&u.j.factors)||[]}
+async function boot(){
+  const t=await tok();
+  if(!t){$("#s0o").innerHTML='ยังไม่ได้เข้าสู่ระบบ — เปิด <a href="./" style="color:#5be3b8">แอป Bill OS</a> ล็อกอินด้วยบัญชีผู้ดูแลก่อน แล้วกลับมาหน้านี้ (ใช้เซสชันเดียวกัน ไม่ต้องใส่รหัสผ่านใหม่)';$("#s0o").className="m warn";return}
+  say("#s0o","เข้าสู่ระบบแล้ว","ok");show("#pr");await mfaStep()}
+async function mfaStep(){
+  const t=await tok();if(!t)return;const aal=jwtp(t).aal;facs=(await userFactors(t)).filter(x=>x.status==="verified"&&(x.factor_type||x.type)==="totp");
+  if(aal==="aal2"){clearMfa();show("#s1",false);show("#s2");show("#s3");gate();return}
+  show("#s1");
+  if(facs.length){$("#s1b").innerHTML='<label>เลือกตัวยืนยัน<select id="mf" style="width:100%;padding:10px;border-radius:10px;background:#0e1315;color:#fff;font-size:16px;border:1px solid #334"></select></label><label>รหัส 6 หลักจากแอป Authenticator ของตัวที่เลือก<input id="mc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="mv">ยืนยัน</button>';
+    const sel=$("#mf");for(const f of facs){const o=document.createElement("option");o.value=f.id;o.textContent=fname(f);sel.appendChild(o)}
+    $("#mv").onclick=async()=>{const code=$("#mc").value.trim();$("#mc").value="";try{await verifyFactor($("#mf").value,code);clearMfa();await mfaStep()}catch(e){say("#s1o","รหัสไม่ถูกต้องหรือหมดอายุ ลองใหม่ (ตรวจว่าเลือกตัวยืนยันตรงกับแอปที่ดูรหัสอยู่)","bad")}}}
+  else enrollUI()}
+async function enrollUI(){
+  show("#s1");say("#s1o","ตั้งค่าตัวยืนยัน 2 ชั้นด้วยแอป Authenticator (เช่นแอปรหัสผ่านของ iPhone/iPad หรือ Authenticator อื่น)");
+  $("#s1b").innerHTML='<button id="en">ตั้งค่าตัวยืนยัน 2 ชั้น</button>';
+  $("#en").onclick=async()=>{try{
+    const t=await tok();for(const x of await userFactors(t))if(x.status!=="verified")await api("/auth/v1/factors/"+x.id,{method:"DELETE",token:t});
+    const r=await api("/auth/v1/factors",{token:t,body:{factor_type:"totp",friendly_name:"Bill OS backup "+new Date().toISOString().slice(0,16),issuer:"Bill OS"}});if(!r.ok||!r.j.totp)throw 0;
+    const fid=r.j.id;let qr=r.j.totp.qr_code,sec=r.j.totp.secret;const b=$("#s1b");b.innerHTML='<p class="m">เพิ่มบัญชีในแอป Authenticator ด้วย <b>รหัสลับ</b> ด้านล่าง (หรือสแกน QR จากอุปกรณ์เครื่องอื่น) แล้วใส่รหัส 6 หลักที่แอปแสดง</p><img class="qr" alt="QR"><p class="m">รหัสลับ: <code id="sec"></code></p><label>รหัส 6 หลัก<input id="mc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="mv">ยืนยันและเปิดใช้</button>';
+    b.querySelector("img").src=qr;$("#sec").textContent=sec;qr=sec=null;
+    $("#mv").onclick=async()=>{const code=$("#mc").value.trim();$("#mc").value="";try{await verifyFactor(fid,code);clearMfa();say("#s1o","ตั้งค่าสำเร็จ","ok");await mfaStep()}catch(e){say("#s1o","รหัสไม่ถูกต้อง ลองใหม่","bad")}}
+  }catch(e){say("#s1o","ตั้งค่าไม่สำเร็จ","bad")}}}
+$("#addf").onclick=()=>{show("#s1");enrollUI()};
+function gate(){const ok=nproved()>=2;$("#go").disabled=!ok;const g=$("#gate"),box=$("#gt");box.innerHTML="";
+  if(ok){g.textContent="";return}
+  const p=proved();g.textContent="ต้องมีตัวยืนยัน 2 ชั้นอย่างน้อย 2 ตัวที่ต่างกัน (คนละอุปกรณ์ เช่น iPad และ iPhone) และต้องพิสูจน์ว่าใช้รหัสจากแต่ละตัวได้จริงก่อนเริ่มสำรอง เพราะระบบไม่มีรหัสกู้คืน — ตอนนี้ใช้งานได้จริงแล้ว "+nproved()+" ตัว จากที่ลงทะเบียน "+facs.length+" ตัว: "+(facs.map(f=>fname(f)+(p[f.id]?" ✓":" (ยังไม่ทดสอบ)")).join(", ")||"-");
+  const un=facs.filter(f=>!p[f.id]);
+  if(un.length){box.innerHTML='<label>ทดสอบตัวยืนยันที่ยังไม่เคยใช้<select id="tf" style="width:100%;padding:10px;border-radius:10px;background:#0e1315;color:#fff;font-size:16px;border:1px solid #334"></select></label><label>รหัส 6 หลักจากแอปของตัวที่เลือก<input id="tc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="tb" class="s">ทดสอบตัวยืนยันนี้</button>';
+    const sel=$("#tf");for(const f of un){const o=document.createElement("option");o.value=f.id;o.textContent=fname(f);sel.appendChild(o)}
+    $("#tb").onclick=async()=>{const code=$("#tc").value.trim();$("#tc").value="";try{await verifyFactor($("#tf").value,code);say("#o","ทดสอบตัวยืนยันผ่าน","ok");gate()}catch(e){say("#o","รหัสไม่ถูกต้อง ตัวยืนยันนี้ยังไม่ผ่านการทดสอบ","bad")}}}}
+$("#pr").onclick=async()=>{const out=[];const post=async h=>{try{const r=await fetch(U+"/functions/v1/backup-images",{method:"POST",headers:{"Content-Type":"application/json",...h},body:JSON.stringify({action:"noop"}),cache:"no-store"});let j=null;try{j=await r.json()}catch(e){}return r.status+(j&&j.error?" "+j.error:"")}catch(e){return"ติดต่อไม่ได้"}};
+  out.push("1) ไม่ล็อกอิน → "+await post({}));out.push("2) ใช้คีย์สาธารณะอย่างเดียว (ไม่ใช่ผู้ใช้) → "+await post({apikey:K,Authorization:"Bearer "+K}));
+  const t=await tok();out.push("3) เซสชันปัจจุบัน ("+(jwtp(t).aal||"?")+") → "+(t?await post({apikey:K,Authorization:"Bearer "+t}):"ไม่มีเซสชัน"));
+  out.push("ที่ถูกต้อง: ข้อ 1–2 ต้องเป็น 401 • ข้อ 3: ผู้ใช้ทั่วไป 403 forbidden • ผู้ดูแลที่ยังไม่ผ่าน MFA 403 mfa_required • ผู้ดูแลที่ผ่าน MFA 400 bad_action (ผ่านด่านแล้ว ไม่มีข้อมูลถูกส่ง)");
+  const e=$("#po");e.classList.remove("hide");e.textContent=out.join("\n")};
+const logl=t=>{const e=$("#log");e.classList.remove("hide");e.textContent+=t+"\n";e.scrollTop=e.scrollHeight};
+const fmt=n=>(n/1048576).toFixed(1)+" MB";
+function mkBatches(items){const out=[];let cur=[],b=0;for(const it of items){const s=it.size>0?it.size:UNK;if(cur.length&&(cur.length>=MAXIDS||b+s>MAXB)){out.push(cur);cur=[];b=0}cur.push(it);b+=s}if(cur.length)out.push(cur);return out}
+function mkVolumes(items,limit){const v=[];let cur=[],b=0;for(const it of items){const s=it.size>0?it.size:UNK;if(cur.length&&b+s>limit){v.push(cur);cur=[];b=0}cur.push(it);b+=s}if(cur.length)v.push(cur);return v}
+async function pool(arr,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,arr.length)},async()=>{while(i<arr.length){const k=i++;await fn(arr[k])}}))}
+async function fetchPass(vol){
+  const todo=vol.filter(x=>x.st!=="ok"&&x.st!=="unverified");for(const x of todo){x.st="pending";x.why=""}
+  for(const batch of mkBatches(todo)){
+    let r;try{r=await callFn({action:"sign",ids:batch.map(x=>x.id)})}catch(e){for(const x of batch){x.st="fail";x.why=e.message}continue}
+    const urls=new Map(r.items.map(i=>[i.id,i]));
+    await pool(batch,CONC,async x=>{const u=urls.get(x.id);if(!u||!u.url){x.st="fail";x.why=(u&&u.error)||"sign_failed";return}
+      try{const res=await fetch(u.url,{cache:"no-store"});if(!res.ok)throw new Error("HTTP "+res.status);const b=new Uint8Array(await res.arrayBuffer());
+        x.got=await sha(b);
+        if(x.size>0&&b.length!==x.size){x.st="fail";x.why="size_mismatch";return}
+        if(!x.sha){x.bytes=b;x.st="unverified";x.why="no_source_hash";return}
+        if(x.got!==x.sha){x.st="fail";x.why="hash_mismatch";return}
+        x.bytes=b;x.st="ok"}catch(e){x.st="fail";x.why="download_failed"}})}}
+function stat(vol){const c={ok:0,unverified:0,fail:0};for(const x of vol)c[x.st==="ok"?"ok":x.st==="unverified"?"unverified":"fail"]++;return c}
+function saveBlob(bytes,name){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+function waitBtn(html){return new Promise(res=>{const a=$("#act");a.innerHTML=html;a.querySelectorAll("button").forEach(b=>b.onclick=()=>{a.innerHTML="";res(b.dataset.k)})})}
+async function readManifest(){let items=[],off=0,total=0;
+  for(;;){const r=await callFn({action:"manifest",offset:off});total=r.total;items=items.concat(r.items.map(i=>({id:i.id,path:i.path,sha:i.sha256||null,size:i.size?Number(i.size):0,ok:i.ok,st:"pending",why:""})));if(r.next==null)break;off=r.next}
+  return{items,total}}
+const UU="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",RID=new RegExp("^"+UU+"$","i"),RPATH=new RegExp("^"+UU+"/"+UU+"/[^/]+$","i"),RHASH=/^[0-9a-f]{64}$/;
+function checkManifest(items,total){const ids=new Set(),ps=new Set();
+  for(const x of items){
+    if(typeof x.id!=="string"||!RID.test(x.id))throw new Error("รายการต้นทางมี ID ผิดรูปแบบ — หยุด รันใหม่");
+    if(x.ok!==true)throw new Error("รายการต้นทางมีพาธไม่สอดคล้องกับ workspace/ใบเสร็จของตัวเอง — หยุด รายงานผู้พัฒนา");
+    if(typeof x.path!=="string"||!RPATH.test(x.path)||x.path.includes(".."))throw new Error("รายการต้นทางมีพาธผิดรูปแบบ — หยุด รันใหม่");
+    if(x.sha!==null&&!RHASH.test(x.sha))throw new Error("รายการต้นทางมี SHA-256 ผิดรูปแบบ — หยุด รันใหม่");
+    if(!Number.isFinite(x.size)||x.size<0)throw new Error("รายการต้นทางมีขนาดไฟล์ผิดรูปแบบ — หยุด รันใหม่");
+    if(ids.has(x.id))throw new Error("รายการต้นทางมี ID ซ้ำ — หยุดเพื่อความปลอดภัย รันใหม่");
+    if(ps.has(x.path))throw new Error("รายการต้นทางมีพาธซ้ำ — หยุดเพื่อความปลอดภัย รันใหม่");
+    ids.add(x.id);ps.add(x.path)}
+  if(items.length!==total)throw new Error("จำนวนรายการที่ได้ ("+items.length+") ไม่ตรงกับที่ฐานข้อมูลนับ ("+total+") — อาจมีรูปเพิ่ม/ลดระหว่างอ่าน รันใหม่")}
+async function run(){
+  if(busy)return;const o="#o";
+  const p1=$("#p1").value,p2=$("#p2").value,lim=Math.round(Number($("#vm").value)*1048576);
+  if(nproved()<2)return say(o,"ต้องมีตัวยืนยัน 2 ชั้นที่ผ่านการทดสอบอย่างน้อย 2 ตัวก่อน","bad");
+  if(p1.length<12)return say(o,"รหัสผ่านสั้นเกินไป (อย่างน้อย 12 ตัวอักษร)","bad");if(p1!==p2)return say(o,"รหัสผ่านทั้งสองช่องไม่ตรงกัน","bad");
+  if(!(lim>=1048576&&lim<=200*1048576))return say(o,"ขนาดชุดต้องอยู่ระหว่าง 1–200 MB","bad");
+  busy=true;$("#go").disabled=true;
+  try{
+    say(o,"กำลังอ่านรายการรูป…");const {items,total}=await readManifest();checkManifest(items,total);
+    if(!items.length){say(o,"ไม่มีรูปในระบบ","warn");return}
+    const vols=mkVolumes(items,lim),runId=new Date().toISOString().replace(/[-:T]/g,"").slice(0,14),created=new Date().toISOString();
+    const allSize=items.reduce((s,x)=>s+(x.size||0),0);logl("รูปทั้งหมด "+items.length+" ไฟล์ ("+fmt(allSize)+") แบ่งเป็น "+vols.length+" ชุด");
+    let allOk=true,anyFail=false,built=0,builtFiles=0,unver=0;
+    for(let k=0;k<vols.length;k++){const vol=vols[k];let decision="";
+      for(;;){say(o,"ชุด "+(k+1)+"/"+vols.length+": กำลังดาวน์โหลดและตรวจ SHA-256…");await fetchPass(vol);const c=stat(vol);
+        say(o,"ชุด "+(k+1)+"/"+vols.length+": ตรวจผ่าน "+c.ok+" • ตรวจต้นทางไม่ได้ (Unverified) "+c.unverified+" • ล้มเหลว "+c.fail+" จาก "+vol.length,c.fail||c.unverified?"warn":"ok");
+        if(c.fail)logl("ชุด "+(k+1)+" ล้มเหลว:\n"+vol.filter(x=>x.st==="fail").map(x=>x.id+" "+x.why).join("\n"));
+        if(!c.fail){decision="save";break}
+        const done=c.ok+c.unverified;
+        decision=await waitBtn('<button data-k="retry">ลองใหม่เฉพาะไฟล์ที่ล้มเหลว</button>'+(done?'<button class="s" data-k="partial">เข้ารหัสแบบไม่ครบถ้วน (ไม่นับว่าสำเร็จ)</button>':'')+'<button class="s" data-k="skip">ข้ามชุดนี้</button>');
+        if(decision!=="retry")break}
+      const keep=vol.filter(x=>x.st==="ok"||x.st==="unverified");const failed=vol.filter(x=>x.st==="fail");
+      if(failed.length)anyFail=true;
+      if(decision==="skip"||!keep.length){allOk=false;for(const x of vol)x.bytes=null;continue}
+      const nun=keep.filter(x=>x.st==="unverified").length;unver+=nun;if(failed.length||nun)allOk=false;
+      const man={tool:"bill-os-image-backup",v:2,run_id:runId,created:created,saved_at:new Date().toISOString(),volume:k+1,volumes:vols.length,expected_total:items.length,volume_expected:vol.length,complete:!failed.length&&!nun,
+        files:keep.map(x=>({path:x.path,id:x.id,size:x.bytes.length,sha256:x.got,source_sha256:x.sha,verified:x.st==="ok"})),missing:failed.map(x=>({path:x.path,id:x.id,reason:x.why})),unverified:keep.filter(x=>x.st==="unverified").map(x=>x.id)};
+      let files=[{name:"_MANIFEST.json",bytes:enc.encode(JSON.stringify(man,null,1))},...keep.map(x=>({name:x.path,bytes:x.bytes}))];
+      const names=files.map(f=>f.name),nfile=files.length;
+      say(o,"ชุด "+(k+1)+": กำลังเข้ารหัส…");let sealed=await seal(files,p1);for(const x of vol)x.bytes=null;files.length=0;files=null;
+      say(o,"ชุด "+(k+1)+": ตรวจถอดรหัสไฟล์ที่เพิ่งสร้าง…");let chk;try{chk=await open(sealed.bytes.buffer,p1)}catch(e){chk=null}
+      const okSeal=chk&&chk.files.length===nfile&&chk.files.every((f,i)=>f.ok&&f.name===names[i]);chk=null;
+      if(!okSeal){allOk=false;anyFail=true;logl("ชุด "+(k+1)+": ไฟล์เข้ารหัสที่สร้างไม่ผ่านการตรวจถอดรหัส — ไม่บันทึก");sealed=null;continue}
+      const complete=man.complete;saveBlob(sealed.bytes,"bill-os-images-"+runId+"-vol"+(k+1)+"of"+vols.length+(complete?"":"-INCOMPLETE")+".billvault");sealed=null;
+      built++;builtFiles+=keep.length;logl("ชุด "+(k+1)+"/"+vols.length+": สร้างไฟล์เข้ารหัสและตรวจถอดรหัสแล้ว ("+keep.length+" ไฟล์"+(complete?"":", ไม่ครบถ้วน")+") • ส่งให้ Safari บันทึกแล้ว แต่ยืนยันไม่ได้ว่าบันทึกลงเครื่องจริง — ต้องยืนยันที่ขั้น 4")}
+    let total2=total;try{const r2=await callFn({action:"manifest",offset:0});total2=r2.total}catch(e){total2=-1}
+    const stable=total2===total;if(!stable){allOk=false;logl("รายการต้นทางเปลี่ยนระหว่างสำรอง ("+total+" → "+total2+") — ต้องรันใหม่")}
+    if(allOk&&built===vols.length&&builtFiles===items.length&&stable)say(o,"สร้างไฟล์เข้ารหัสและตรวจแล้วครบ "+items.length+" ไฟล์ ("+fmt(allSize)+") ใน "+vols.length+" ชุด — ยังไม่ถือว่าสำรองสำเร็จ: ตรวจว่าไฟล์ .billvault บันทึกอยู่ในแอป Files ครบ แล้วทำขั้น 4 เพื่อยืนยัน","warn");
+    else if(!anyFail&&unver&&built===vols.length&&builtFiles===items.length&&stable)say(o,"สร้างไฟล์ครบจำนวน "+items.length+" ไฟล์ แต่ "+unver+" ไฟล์ไม่มี SHA-256 ต้นทางให้เทียบ (Unverified) — ไม่ใช่การสำรองที่ตรวจครบถ้วน ทำขั้น 4 เพื่อดูรายงาน","warn");
+    else say(o,"✗ ยังไม่ครบถ้วน: สร้างไฟล์ได้ "+builtFiles+" จาก "+items.length+" ไฟล์ — ห้ามถือว่าเป็นชุดสำรองสมบูรณ์ ดูรายการ ID ที่ล้มเหลวด้านล่างแล้วรันใหม่","bad");
+    try{const r=await callFn({action:"orphans"});logl("ตรวจไฟล์ตกค้างใน Storage (Orphan, อ่านอย่างเดียว): ไฟล์ใน Storage "+r.objects+" • แถวในฐานข้อมูล "+r.db_rows+" • ตกค้าง "+r.orphan_count+(r.truncated?" • ตรวจไม่ครบ (เกินเพดาน)":"")+(r.orphan_count?"\n"+r.orphans.join("\n"):""))}catch(e){logl("ตรวจ Orphan ไม่สำเร็จ: "+(e.message||e))}
+  }catch(e){say(o,"หยุดทำงาน: "+(e.message||e),"bad")}
+  finally{$("#p1").value="";$("#p2").value="";busy=false;gate()}}
+$("#go").onclick=run;
+// ขั้น 4: ยืนยันจากไฟล์ที่ผู้ใช้เลือกจากแอป Files (ไฟล์ที่ถูกบันทึกจริง)
+$("#vb").onclick=async()=>{const o="#vo",fs=[...$("#vf").files],pw=$("#vp").value;
+  try{if(!fs.length)throw new Error("ยังไม่ได้เลือกไฟล์");if(!pw)throw new Error("ใส่รหัสผ่าน");
+    say(o,"กำลังถอดรหัสและตรวจ…");const mans=[],probs=[],ids=new Map(),paths=new Set();let nfiles=0;const saved=new Map();
+    for(const f of fs){let r;try{r=await open(await f.arrayBuffer(),pw)}catch(e){throw new Error(f.name+": "+e.message)}
+      const mf=r.files.find(x=>x.name==="_MANIFEST.json");if(!mf)throw new Error(f.name+": ไม่ใช่ไฟล์สำรองจากเครื่องมือนี้ (ไม่มี Manifest)");
+      const m=JSON.parse(dec.decode(mf.bytes));mans.push(m);const real=new Map(r.files.filter(x=>x.name!=="_MANIFEST.json").map(x=>[x.name,x]));
+      if(real.size!==m.files.length)probs.push("ชุด "+m.volume+": จำนวนไฟล์จริง "+real.size+" ไม่เท่ากับใน Manifest "+m.files.length);
+      for(const e of m.files){const x=real.get(e.path);
+        if(!x){probs.push("ชุด "+m.volume+": Manifest ระบุไฟล์ที่ไม่มีในชุด ("+String(e.id).slice(0,8)+")");continue}
+        if(!x.ok)probs.push("SHA-256 ไม่ตรง "+String(e.id).slice(0,8));
+        if(e.sha256!==x.sha256||e.size!==x.bytes.length)probs.push("Manifest ไม่ตรงกับไฟล์จริง "+String(e.id).slice(0,8));
+        if(e.verified&&e.source_sha256!==e.sha256)probs.push("Hash ต้นทางไม่ตรงกับไฟล์ที่เก็บ "+String(e.id).slice(0,8));
+        if(!RID.test(e.id)||!RPATH.test(e.path))probs.push("ID/พาธใน Manifest ผิดรูปแบบ");
+        if(ids.has(e.id))probs.push("ID ซ้ำข้ามชุด "+String(e.id).slice(0,8));if(paths.has(e.path))probs.push("พาธซ้ำข้ามชุด");
+        ids.set(e.id,e);paths.add(e.path);nfiles++;saved.set(e.id,e)}
+      for(const nme of real.keys())if(!m.files.some(e=>e.path===nme))probs.push("ไฟล์นอก Manifest ในชุด "+m.volume);
+      r.files=null}
+    const run=new Set(mans.map(m=>m.run_id));if(run.size!==1)throw new Error("ไฟล์มาจากการสำรองหลายครั้ง (run_id ไม่เหมือนกัน) — เลือกเฉพาะชุดของครั้งเดียวกัน");
+    for(const k of["volumes","expected_total","created"])if(new Set(mans.map(m=>m[k])).size!==1)probs.push("ข้อมูลหัวชุดไม่ตรงกัน ("+k+")");
+    const n=mans[0].volumes,have=new Set(mans.map(m=>m.volume)),exp=mans[0].expected_total;
+    for(let i=1;i<=n;i++)if(!have.has(i))probs.push("ขาดชุดที่ "+i);if(mans.length!==have.size)probs.push("เลือกชุดซ้ำ");
+    const missing=mans.reduce((s,m)=>s+(m.missing||[]).length,0),unv=mans.reduce((s,m)=>s+(m.unverified||[]).length,0),inc=mans.filter(m=>!m.complete).length;
+    if(missing)probs.push("Manifest ระบุว่าขาด "+missing+" ไฟล์");if(nfiles+missing!==exp)probs.push("จำนวนรูป "+nfiles+" (+ขาด "+missing+") ไม่เท่ากับที่คาดไว้ "+exp);
+    let info="";
+    try{const src=new Map();let off=0;for(;;){const r=await callFn({action:"manifest",offset:off});for(const i of r.items)src.set(i.id,i);if(r.next==null)break;off=r.next}
+      let drift=0,newer=0,gone=0;for(const [id,e] of saved){const s=src.get(id);if(!s){gone++;continue}if(s.path!==e.path||(s.sha256||null)!==(e.source_sha256||null)){probs.push("ต้นทางไม่ตรงกับ Manifest "+id.slice(0,8));drift++}}
+      for(const id of src.keys())if(!saved.has(id))newer++;
+      if(newer||gone)info=" (หมายเหตุ: ต้นทางปัจจุบันมีรูปใหม่ "+newer+" และรูปที่ถูกลบไป "+gone+" นับจากตอนสำรอง — ไม่ใช่ความผิดพลาด)"}catch(e){info=" (เทียบกับต้นทางปัจจุบันไม่สำเร็จ)"}
+    if(!probs.length&&!inc&&!unv)say(o,"✓ ยืนยันแล้ว: สำรองสำเร็จครบถ้วน "+nfiles+" รูป ใน "+n+" ชุด ถอดรหัสได้ SHA-256 ตรงทุกรูป ID/พาธ/Hash ตรงกับ Manifest และตรงกับต้นทาง ครบทุกลำดับ ไม่ซ้ำ"+info+" เก็บไฟล์ไว้ 2 ที่แยกกัน","ok");
+    else if(!probs.length&&unv)say(o,"ครบจำนวน "+nfiles+" รูป แต่ "+unv+" รูปไม่มี SHA-256 ต้นทางให้เทียบ (Unverified) — ไม่ใช่การยืนยันครบถ้วน"+info,"warn");
+    else say(o,"✗ ไม่ผ่าน: "+[...new Set(probs)].slice(0,6).join(" • "),"bad")
+  }catch(e){say(o,"✗ "+(e.message||e),"bad")}finally{$("#vp").value=""}};
+boot();
+</script></body></html>
