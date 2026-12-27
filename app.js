@@ -1,8 +1,8 @@
-import {CONFIG as C} from "./config.js?v=0.9.8";
-import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.8";
-import {buildModel,normKey} from "./pv.js?v=0.9.8";
-import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.8";
-import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.8";
+import {CONFIG as C} from "./config.js?v=0.9.9";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.9";
+import {buildModel,normKey} from "./pv.js?v=0.9.9";
+import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.9";
+import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.9";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -24,12 +24,47 @@ const ST={draft:"ฉบับร่าง",uploaded:"รอประมวลผ
 
 async function boot(){
  const{data:{session}}=await sb.auth.getSession();S.user=session?.user;
- if(!S.user)return login();
+ if(REC&&S.user)return login("rec");
+ if(REC&&!S.user){REC=false;return login("in","ลิงก์หมดอายุหรือถูกใช้แล้ว กรุณากด ลืมรหัสผ่าน เพื่อขอลิงก์ใหม่")}
+ if(!S.user){const n=HERR?"ลิงก์หมดอายุหรือถูกใช้แล้ว กรุณาขอลิงก์ใหม่ (ลืมรหัสผ่าน) หรือเข้าสู่ระบบ":"";if(HERR){try{history.replaceState(null,"",location.pathname)}catch(x){}}return login("in",n)}
  const[t,c,p,pr]=await Promise.all([sb.from("expense_types").select("id,name_th").is("deleted_at",null).order("sort_order"),sb.from("categories").select("id,name").is("deleted_at",null).order("sort_order"),sb.from("payment_methods").select("id,name").is("deleted_at",null).order("sort_order"),sb.from("profiles").select("default_workspace_id").single()]);
  for(const r of[t,c,p,pr])if(r.error){log("boot",r.error);toast(msg(r.error))}
  R.types=t.data||[];R.cats=c.data||[];R.pms=p.data||[];S.ws=pr.data?.default_workspace_id;try{const a=await sb.rpc("is_platform_admin");S.admin=a.data===true}catch(e){S.admin=false}const st=history.state;if(st&&V[st.v]){if(st.v==="home"&&st.d)S.d={...st.d};await render(st);requestAnimationFrame(()=>window.scrollTo(0,st.y||0))}else{try{history.replaceState({v:"home"},"")}catch(e){}await render({v:"home"})}}
-function login(){app.innerHTML=`<main><h2>Bill OS</h2><form class="card" id="lf"><label>อีเมล<input id="em" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input id="pw" type="password" autocomplete="current-password" required></label><button class="p" style="width:100%">เข้าสู่ระบบ</button></form></main>`;
- $("#lf").onsubmit=e=>{e.preventDefault();run(async()=>{const{error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});if(error)throw error;await boot()})}}
+let REC=/[#&?]type=recovery/.test(location.hash+location.search);
+const HERR=new URLSearchParams(location.hash.slice(1)).get("error_code")||"";
+const AUTHMSG=[["Invalid login credentials","อีเมลหรือรหัสผ่านไม่ถูกต้อง"],["Email not confirmed","ยังไม่ได้ยืนยันอีเมล เปิดลิงก์ในอีเมลที่เราส่งให้ก่อน"],["rate limit","ส่งคำขอบ่อยเกินไป รอสักครู่แล้วลองใหม่"],["Signups not allowed","ขณะนี้ระบบยังไม่เปิดรับสมัครบัญชีใหม่"],["Email address not authorized","ระบบส่งอีเมลยังไม่พร้อมใช้งาน กรุณาติดต่อผู้ให้บริการ"],["Password should be","รหัสผ่านสั้นหรือง่ายเกินไป ใช้อย่างน้อย 8 ตัวอักษร"],["different from the old password","ต้องเป็นรหัสผ่านที่ต่างจากเดิม"],["Auth session missing","ลิงก์หมดอายุหรือถูกใช้แล้ว กรุณาขอลิงก์ใหม่ที่ ลืมรหัสผ่าน"]];
+const aerr=e=>{const m=String(e?.message||e);const a=AUTHMSG.find(([k])=>m.toLowerCase().includes(k.toLowerCase()));return a?a[1]:msg(e)};
+const aRun=fn=>run(async()=>{try{await fn()}catch(e){log("auth",e);throw new Error(aerr(e))}});
+function login(mode="in",note=""){
+ const nt=note?`<div class="card anote" id="an" role="status">${esc(note)}</div>`:"";
+ const em=`<label>อีเมล<input id="em" type="email" autocomplete="username" required></label>`;
+ const links=(a,b)=>`<div class="alk">${a?`<button type="button" id="${a[0]}">${a[1]}</button>`:""}${b?`<button type="button" id="${b[0]}">${b[1]}</button>`:""}</div>`;
+ let h;
+ if(mode==="up")h=`<form class="card" id="lf"><h3 style="margin-top:0">สมัครสมาชิก · ทดลองฟรี 7 วัน (30 ใบ)</h3>${em}<label>รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)<input id="pw" type="password" autocomplete="new-password" minlength="8" required></label><label>ยืนยันรหัสผ่าน<input id="pw2" type="password" autocomplete="new-password" minlength="8" required></label><p class="fnote">เมื่อสมัคร ถือว่ารับทราบ <a href="terms.html" target="_blank" rel="noopener">เงื่อนไขการให้บริการ</a> และ <a href="privacy.html" target="_blank" rel="noopener">ประกาศความเป็นส่วนตัว</a></p><button class="p" style="width:100%">สมัครสมาชิก</button></form>${links(["gin","มีบัญชีแล้ว เข้าสู่ระบบ"])}`;
+ else if(mode==="fg")h=`<form class="card" id="lf"><h3 style="margin-top:0">ลืมรหัสผ่าน</h3>${em}<p class="fnote">เราจะส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลนี้</p><button class="p" style="width:100%">ส่งลิงก์ตั้งรหัสผ่านใหม่</button></form>${links(["gin","กลับไปเข้าสู่ระบบ"])}`;
+ else if(mode==="rec")h=`<form class="card" id="lf"><h3 style="margin-top:0">ตั้งรหัสผ่านใหม่</h3><label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)<input id="pw" type="password" autocomplete="new-password" minlength="8" required></label><label>ยืนยันรหัสผ่านใหม่<input id="pw2" type="password" autocomplete="new-password" minlength="8" required></label><button class="p" style="width:100%">บันทึกรหัสผ่านใหม่</button></form>`;
+ else h=`<form class="card" id="lf">${em}<label>รหัสผ่าน<input id="pw" type="password" autocomplete="current-password" required></label><button class="p" style="width:100%">เข้าสู่ระบบ</button></form>${links(["gup","สมัครสมาชิก"],["gfg","ลืมรหัสผ่าน"])}`;
+ app.innerHTML=`<main><h2>Bill OS</h2>${nt}${h}</main>`;
+ const go=(id,m)=>{const e=$(id);if(e)e.onclick=()=>login(m)};go("#gin","in");go("#gup","up");go("#gfg","fg");
+ const back=location.origin+location.pathname;
+ $("#lf").onsubmit=e=>{e.preventDefault();aRun(async()=>{
+  const email=$("#em")?.value.trim(),pw=$("#pw")?.value;
+  if(mode==="up"){
+   if(pw.length<8)throw new Error("รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร");
+   if(pw!==$("#pw2").value)throw new Error("รหัสผ่านสองช่องไม่ตรงกัน");
+   const{data,error}=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:back}});if(error)throw error;
+   if(data?.session){await boot();return}
+   login("in","ส่งลิงก์ยืนยันไปที่ "+email+" แล้ว เปิดอีเมล (ดูในสแปมด้วย) กดลิงก์ แล้วเข้าสู่ระบบ ถ้าเคยสมัครแล้วให้เข้าสู่ระบบหรือกด ลืมรหัสผ่าน")}
+  else if(mode==="fg"){
+   const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:back});if(error)throw error;
+   login("in","ถ้าอีเมลนี้มีบัญชี เราส่งลิงก์ตั้งรหัสผ่านใหม่ไปให้แล้ว (ดูในสแปมด้วย)")}
+  else if(mode==="rec"){
+   if(pw.length<8)throw new Error("รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร");
+   if(pw!==$("#pw2").value)throw new Error("รหัสผ่านสองช่องไม่ตรงกัน");
+   const{error}=await sb.auth.updateUser({password:pw});if(error)throw error;
+   REC=false;try{history.replaceState(null,"",location.pathname)}catch(x){}toast("ตั้งรหัสผ่านใหม่แล้ว");await boot()}
+  else{const{error}=await sb.auth.signInWithPassword({email,password:pw});if(error)throw error;await boot()}
+ })}}
 let TOK=0;
 const IC={home:`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><path d="M14 17h6.5M17.25 13.5v7"/></svg>`,list:`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-2.5-1.6-2.5 1.6-2.5-1.6-2.5 1.6-2.5-1.6v-14.4a1 1 0 0 1 1-1z" transform="translate(-0.5 0)"/><path d="M9 8.5h6M9 12.5h6"/></svg>`,more:`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg>`,scan:`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 12h8"/></svg>`};
 function shell(h){TOK++;closeSheet();const cur=S.v?.v==="scan"?"scan":S.tab,tb=(k,l,ic)=>`<button data-t="${k}" class="${cur===k?"on":""}" aria-label="${l}"><i>${ic}</i><span>${l}</span></button>`;

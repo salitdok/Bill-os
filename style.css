@@ -211,3 +211,5 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .dsr label{margin:0;flex:1 1 200px;min-width:0;display:flex;gap:8px;align-items:center}
 .dsr label>span{min-width:0;overflow-wrap:anywhere}
 .dsr .sam{flex:0 0 120px;width:120px;max-width:100%;margin-left:auto}
+
+.alk{display:flex;gap:8px 20px;flex-wrap:wrap;justify-content:center;margin:6px 0 14px}.alk button{background:none!important;border:0!important;color:var(--ac);font-weight:600;min-height:44px;padding:0 6px;text-decoration:underline}.fnote{color:var(--mute);font-size:14px;margin:0 0 12px}.fnote a{color:var(--ac)}.anote{background:var(--chip);border:0;font-size:15px}
