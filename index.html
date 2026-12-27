@@ -11,7 +11,10 @@
 <script>
 window.__V="0.9.9";
 window.__showErr=function(m){var e=document.getElementById("err");if(!e)return;e.textContent+=m+"\n";e.style.display="block"};
-addEventListener("error",function(ev){var t=ev.target;if(t&&(t.src||t.href)&&t!==window){window.__showErr("โหลดไฟล์ไม่ได้: "+(t.src||t.href));return}window.__showErr("JS: "+ev.message+(ev.filename?" @"+ev.filename.split("/").pop()+":"+ev.lineno:""))},true);
+addEventListener("error",function(ev){var t=ev.target;if(t&&(t.src||t.href)&&t!==window){window.__showErr("โหลดไฟล์ไม่ได้: "+(t.src||t.href));return}
+/* "Script error." with no file/line = the browser hid an error from a script that is NOT ours (Safari extension / AutoFill content script). Our own files always report file:line, so those are still shown. Recorded in console only. */
+if(!ev.filename&&!ev.lineno&&/^Script error\.?$/.test(ev.message||"")){window.__extErr=(window.__extErr||0)+1;try{console.warn("[Bill OS] error from a script outside this site (browser hides details). Not from Bill OS code.")}catch(x){}return}
+window.__showErr("JS: "+ev.message+(ev.filename?" @"+ev.filename.split("/").pop()+":"+ev.lineno:""))},true);
 addEventListener("unhandledrejection",function(ev){window.__showErr("Promise: "+(ev.reason&&ev.reason.message||ev.reason))});
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
