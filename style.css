@@ -200,3 +200,14 @@ nav.bn button.scanb{justify-self:center;width:62px}
 .trd .yt,.trd .xt{font-size:11px;fill:var(--mute);font-family:inherit}
 .ptk .tag{font-size:11px}
 .hero-c:not(.pr) .deco{top:58px;right:6px;width:100px;height:100px}
+
+/* v0.9.8 iPhone responsive hotfix: เฉพาะ layout จอ ≤700px (iPad ไม่เปลี่ยน; ไม่ปิดการซูม ไม่แตะระบบคำนวณ)
+   - grid 1fr = minmax(auto,1fr) ทำให้ช่องวันที่/select ของ iOS ดันคอลัมน์กว้างเกินจอ → ใช้ minmax(0,1fr)
+   - select.pill เดิม 14px ทำให้ iOS ซูมเข้าเองเมื่อแตะ (ต่ำกว่า 16px) → 16px */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@media(max-width:700px){.g2>*,.kpi>*,.it>*,.tiles>*{min-width:0}input[type=date],input[type=month],input[type=datetime-local]{display:block;min-width:0;max-width:100%}select.pill{font-size:16px}.kpi,.g2{grid-template-columns:minmax(0,1fr)}.it{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tiles,.tiles.t2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+/* หน้าต่างส่วนลดตามสินค้า: ชื่อสินค้าหดและตัดบรรทัดได้ ช่องจำนวนเงินไม่ล้นขอบ */
+.dsr{flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dsr label{margin:0;flex:1 1 200px;min-width:0;display:flex;gap:8px;align-items:center}
+.dsr label>span{min-width:0;overflow-wrap:anywhere}
+.dsr .sam{flex:0 0 120px;width:120px;max-width:100%;margin-left:auto}

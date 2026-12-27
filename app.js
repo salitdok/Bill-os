@@ -1,8 +1,8 @@
-import {CONFIG as C} from "./config.js?v=0.9.7";
-import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.7";
-import {buildModel,normKey} from "./pv.js?v=0.9.7";
-import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.7";
-import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.7";
+import {CONFIG as C} from "./config.js?v=0.9.8";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.8";
+import {buildModel,normKey} from "./pv.js?v=0.9.8";
+import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.8";
+import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.8";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -223,7 +223,7 @@ async function exportCsv(kind){const[rs,ms]=await Promise.all([csvPage("receipts
  csvDownload(`bill-os-items-${stamp}.csv`,csvText(["วันที่ซื้อ","ผู้ขาย","เลขที่ใบเสร็จ","สถานะ","ลำดับ","ชื่อสินค้า","จำนวน","หน่วย","ราคาต่อหน่วย","ส่วนลดรายสินค้า","ยอดสุทธิ","VAT"],rows));return rows.length}
 
 /* ---- drill-down: receipts list (daily/monthly bar, count/total cards, payment account, store) ---- */
-/* v0.9.7: ชื่อร้านบน Dashboard = ชื่อผู้ขายชุดเดียวกับหน้า "ผู้ขาย" (v_supplier_lines: รวมผู้ขาย/เลขผู้เสียภาษีแล้ว) ถ้าใบเสร็จไม่มีในมุมมองนั้นให้ใช้ชื่อบนใบเสร็จ — ไม่แก้ข้อมูลใบเสร็จ */
+/* v0.9.8: ชื่อร้านบน Dashboard = ชื่อผู้ขายชุดเดียวกับหน้า "ผู้ขาย" (v_supplier_lines: รวมผู้ขาย/เลขผู้เสียภาษีแล้ว) ถ้าใบเสร็จไม่มีในมุมมองนั้นให้ใช้ชื่อบนใบเสร็จ — ไม่แก้ข้อมูลใบเสร็จ */
 async function merchFn(f,t){const mp=new Map();try{for(const l of await supLines(f,t))if(l.receipt_id&&l.supplier_name&&!mp.has(l.receipt_id))mp.set(l.receipt_id,String(l.supplier_name).trim())}catch(e){log("merch",e)}
  return x=>mp.get(x.id)||(x.seller_name_raw||"ไม่ระบุร้าน").trim()}
 async function recList(d){shell(hdr(d.title,esc(perTx(d))+(d.sub?" · "+esc(d.sub):""))+skel());wireBack();const my=TOK;let rs;
@@ -583,7 +583,7 @@ function refreshDisc(){const els=[...document.querySelectorAll(".it")];if(!els.l
    $("#du4").onclick=()=>{D.accept=acc?false:unk;refreshDisc()}}}}
 function discSheet(idx,pref){const ex=idx!=null?D.list[idx]:null,els=[...document.querySelectorAll(".it")].map(e=>({k:e.dataset.k,n:e.querySelector(".n").value.trim(),t:+e.querySelector(".t").value||0})).filter(x=>x.n),al=Object.fromEntries((ex?.allocations||[]).map(a=>[a.item_key,a.amount]));
  if(!els.length){toast("เพิ่มรายการสินค้าก่อน");return}
- sheet(`<h3 style="margin-top:0">ส่วนลดตามสินค้า</h3><label>ยอดส่วนลด (บาท)<input id="sa" type="number" step="0.01" value="${ex?.amount??pref??""}"></label><label>เงื่อนไขตามใบเสร็จ (ถ้ามี)<input id="sc" maxlength="500" value="${esc(ex?.condition_text)}" placeholder="เช่น 2 ลด4บ./แพค เมื่อซื้อแตงกวา 2 แพคขึ้นไป"></label><div class="mute" style="margin-bottom:6px">ติ๊กสินค้าที่ได้ส่วนลดนี้ ถ้าเลือกหลายรายการให้ระบุจำนวนเงินของแต่ละรายการ (ผลรวมต้องเท่ากับยอดส่วนลด)</div>${els.map(x=>`<div class="row" style="cursor:default"><label style="margin:0;flex:1;display:flex;gap:8px;align-items:center"><input type="checkbox" class="sk" data-k="${esc(x.k)}" style="width:auto;min-height:0"${x.k in al?" checked":""}><span>${esc(x.n)} <span class="mute">(${baht(x.t)})</span></span></label><input class="sam" data-k="${esc(x.k)}" type="number" step="0.01" style="width:110px" value="${al[x.k]??""}"></div>`).join("")}<div class="mute" id="sm" style="margin:8px 0"></div><div class="bar"><button class="p" id="ss" type="button">บันทึกส่วนลด</button><button class="s" id="sx" type="button">ปิด</button></div>`,el=>{
+ sheet(`<h3 style="margin-top:0">ส่วนลดตามสินค้า</h3><label>ยอดส่วนลด (บาท)<input id="sa" type="number" step="0.01" value="${ex?.amount??pref??""}"></label><label>เงื่อนไขตามใบเสร็จ (ถ้ามี)<input id="sc" maxlength="500" value="${esc(ex?.condition_text)}" placeholder="เช่น 2 ลด4บ./แพค เมื่อซื้อแตงกวา 2 แพคขึ้นไป"></label><div class="mute" style="margin-bottom:6px">ติ๊กสินค้าที่ได้ส่วนลดนี้ ถ้าเลือกหลายรายการให้ระบุจำนวนเงินของแต่ละรายการ (ผลรวมต้องเท่ากับยอดส่วนลด)</div>${els.map(x=>`<div class="row dsr" style="cursor:default"><label><input type="checkbox" class="sk" data-k="${esc(x.k)}"${x.k in al?" checked":""}><span>${esc(x.n)} <span class="mute">(${baht(x.t)})</span></span></label><input class="sam" data-k="${esc(x.k)}" type="number" step="0.01" inputmode="decimal" aria-label="จำนวนเงินส่วนลดของ ${esc(x.n)}" value="${al[x.k]??""}"></div>`).join("")}<div class="mute" id="sm" style="margin:8px 0"></div><div class="bar"><button class="p" id="ss" type="button">บันทึกส่วนลด</button><button class="s" id="sx" type="button">ปิด</button></div>`,el=>{
   const err=t=>{el.querySelector("#sm").textContent=t;el.querySelector("#sm").style.color="var(--bad)"};
   el.querySelector("#sx").onclick=closeSheet;
   el.querySelector("#ss").onclick=()=>{const amt=r2(el.querySelector("#sa").value);if(!(amt>0))return err("กรอกยอดส่วนลดมากกว่า 0");
