@@ -225,3 +225,20 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* v0.9.10b iPhone: รูปใบเสร็จต้นฉบับยาว/หนัก — ความสูงของรูปไม่แน่นอนจนกว่าโหลดเสร็จ หน้าจึงยืดทีหลังขณะผู้ใช้เลื่อนถึงปลายเดิม ทำให้ปุ่มท้ายหน้าไม่โผล่
    จำกัดความสูงรูปไม่เกิน 70% ของจอ (กดรูปเพื่อเปิดภาพเต็มในแท็บใหม่ได้เหมือนเดิม) และจองพื้นที่ไว้ระหว่างโหลด; เฉพาะจอมือถือ iPad ไม่เปลี่ยน */
 @media(max-width:700px),(max-height:500px){#imgs{min-height:55vh}#imgs img{display:block;width:auto;height:auto;max-width:100%;max-height:70vh;max-height:70svh;object-fit:contain;margin:0 auto 8px}}
+
+/* v0.9.11 Supplier Intelligence UX: ความพร้อมของข้อมูลจัดซื้อ + การ์ดเปรียบเทียบราคาผู้ขาย (เฉพาะหน้าตา) */
+.sch{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sch>b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.sh2{margin:10px 2px 6px}
+.inf{flex:0 0 28px;width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--chip);color:var(--mute);font:italic 700 14px/1 Georgia,serif;cursor:pointer;position:relative}
+.inf::after{content:"";position:absolute;inset:-8px}
+.inf[aria-expanded=true]{background:var(--ac);color:var(--acf);border-color:var(--ac)}
+.infb{margin:8px 0;padding:10px 12px;border-radius:12px;background:var(--chip);color:var(--ink);font-size:14px;line-height:1.5}.infb[hidden],.sr2f[hidden]{display:none!important}
+.bsr{display:flex;align-items:center;gap:8px;margin:6px 0}.bsr .tabs{flex:1 1 auto}
+.cv .big{margin:2px 0 12px}.cvr{margin:10px 0}.cvl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px}.cvl span{color:var(--mute)}.cvl b{font-variant-numeric:tabular-nums}
+.cvb{height:10px;border-radius:6px;margin-top:6px}.cvb i{border-radius:6px;background:var(--c1)}.cvb.g i{background:var(--good)}
+.sc2 .sch{margin-bottom:4px}.sc2 .sch .mute{font-size:13px}
+.sr2h{display:flex;align-items:baseline;gap:8px;margin-top:14px;min-width:0}.sr2n{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}.sr2n[data-full]{cursor:pointer;text-decoration:underline dotted var(--mute);text-underline-offset:3px}
+.sr2b{flex:0 0 auto;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--good);color:#06201a}
+.sr2p{flex:0 0 auto;font-size:20px;font-variant-numeric:tabular-nums}
+.sr2f{margin-top:2px;font-size:13px;overflow-wrap:anywhere}
+.sr2bar{height:10px;border-radius:6px;background:var(--line);margin:6px 0 4px;overflow:hidden}.sr2bar i{display:block;height:100%;border-radius:6px;background:var(--c1)}.sr2bar.lo i{background:var(--good)}
+.sr2m{font-size:13px}.sr2d{color:var(--up);font-weight:600;white-space:nowrap}.sr2x{margin-top:12px;font-size:13px}
