@@ -221,3 +221,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 
 /* v0.9.10 ส่วนลดท้ายบิลเป็นปุ่ม: label ตั้ง display:block จึงต้องกำหนด hidden เอง */
 #dcl[hidden],#dcb[hidden],.dsr .sam[hidden],.dsr .nn[hidden]{display:none!important}.dcw{align-self:end}.dcw label{margin-bottom:0}.dcw>button{width:100%;margin-bottom:10px}.dsr .nn{flex:1 1 100%;font-size:13px}
+
+/* v0.9.10b iPhone: รูปใบเสร็จต้นฉบับยาว/หนัก — ความสูงของรูปไม่แน่นอนจนกว่าโหลดเสร็จ หน้าจึงยืดทีหลังขณะผู้ใช้เลื่อนถึงปลายเดิม ทำให้ปุ่มท้ายหน้าไม่โผล่
+   จำกัดความสูงรูปไม่เกิน 70% ของจอ (กดรูปเพื่อเปิดภาพเต็มในแท็บใหม่ได้เหมือนเดิม) และจองพื้นที่ไว้ระหว่างโหลด; เฉพาะจอมือถือ iPad ไม่เปลี่ยน */
+@media(max-width:700px),(max-height:500px){#imgs{min-height:55vh}#imgs img{display:block;width:auto;height:auto;max-width:100%;max-height:70vh;max-height:70svh;object-fit:contain;margin:0 auto 8px}}
