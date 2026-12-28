@@ -218,3 +218,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
    Safari บน iPhone จะซูมหน้าอัตโนมัติเมื่อแตะช่องที่ตัวอักษร <16px และไม่คืนขนาดเอง — กำหนด 16px เฉพาะจอเล็ก (iPhone แนวตั้ง/แนวนอน)
    iPad ไม่เปลี่ยน; ไม่ปิดการซูมของผู้ใช้ (ไม่ใช้ maximum-scale / user-scalable) */
 @media(max-width:700px),(max-height:500px){input,select,textarea{font-size:16px}}
+
+/* v0.9.10 ส่วนลดท้ายบิลเป็นปุ่ม: label ตั้ง display:block จึงต้องกำหนด hidden เอง */
+#dcl[hidden],#dcb[hidden],.dsr .sam[hidden],.dsr .nn[hidden]{display:none!important}.dcw{align-self:end}.dcw label{margin-bottom:0}.dcw>button{width:100%;margin-bottom:10px}.dsr .nn{flex:1 1 100%;font-size:13px}
