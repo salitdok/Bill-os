@@ -257,3 +257,15 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .prw .ps{align-self:center;line-height:0}.prw .msp{display:block}
 .prw .pl{align-self:center;display:flex;flex-direction:column;align-items:flex-end;gap:1px;line-height:1.3;white-space:nowrap}
 .prw .pl .pc{margin:0;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* v0.9.12 Smart Price Watchlist */
+.ibt{flex:0 0 28px;width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--chip);color:var(--ink);display:grid;place-items:center;cursor:pointer;position:relative}.ibt::after{content:"";position:absolute;inset:-8px}
+.wlc{flex:0 0 auto;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--ac)}
+.prw .pnl{display:flex;align-items:flex-start;gap:6px;min-width:0}.prw .pnl b{min-width:0;overflow-wrap:anywhere}
+.wst{flex:0 0 28px;width:28px;height:28px;min-height:28px;padding:0;margin:-3px 0 0 -4px;border:0;background:none;color:var(--mute);font-size:22px;line-height:28px;cursor:pointer;position:relative}.wst::after{content:"";position:absolute;inset:-8px}.wst.on{color:var(--c3)}
+.prw.st{opacity:.92}.prw.st .pa{align-self:center}.prw.st .pa .mute{font-size:13px}
+button.wall{width:100%;margin-top:8px}
+.wli{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}.wli .wn{flex:1;min-width:0;overflow-wrap:anywhere}
+.wb{flex:0 0 auto;min-width:44px;min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}.wb.x{color:var(--bad)}.wb.add{color:var(--acf);background:var(--ac);border-color:var(--ac);font-size:14px;font-weight:600;min-width:72px}.wb:disabled{opacity:.35}
+.wlbt{display:flex;flex-direction:column;gap:8px;margin-top:14px}.wlbt button{width:100%}
+#pal .card.ptk{padding:6px 14px}#pal .card.ptk .prw:last-child{border-bottom:0}

@@ -1,8 +1,8 @@
-import {CONFIG as C} from "./config.js?v=0.9.11";
-import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.11";
-import {buildModel,normKey} from "./pv.js?v=0.9.11";
-import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.11";
-import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.11";
+import {CONFIG as C} from "./config.js?v=0.9.12";
+import {GROUPS,QTY_MODES} from "./qty.js?v=0.9.12";
+import {buildModel,normKey} from "./pv.js?v=0.9.12";
+import {buildPriceModel,coverage,similar,UNIT_LABEL,unresText} from "./price.js?v=0.9.12";
+import {supplierRows,dependency,comparePrices,coverageTiers,monthlySpend,UNKNOWN,DEFAULT_THRESHOLD} from "./supplier.js?v=0.9.12";
 if(window.__V&&window.__V!==C.VERSION&&window.__showErr)window.__showErr("เวอร์ชันไฟล์ไม่ตรงกัน: index "+window.__V+" / app "+C.VERSION+" — รีเฟรชหน้า หรือล้างแคชเว็บไซต์ แล้วลองใหม่");
 let sb;
 try{const m=await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm");sb=m.createClient(C.SUPABASE_URL,C.SUPABASE_KEY)}catch(e){window.__showErr&&window.__showErr("โหลด Supabase ไม่ได้: "+(e&&e.message||e));throw e}
@@ -80,7 +80,7 @@ async function push(d){snap();history.pushState(d,"");await render(d)}
 const back=async()=>{if(history.length>1)history.back();else await go(S.tab==="set"?"home":(S.tab||"home"))};
 const toList=async()=>{if(history.state?.v==="rcpt")await back();else await go("list")};
 const setRid=id=>{try{if(id&&history.state?.v==="rcpt"&&!history.state.id)history.replaceState({...history.state,id},"")}catch(e){}};
-const V={scan:()=>scan(),home:async()=>{await home();pendBanner();memCards()},list:()=>list(),set:()=>settings(),rl:d=>recList(d),cat:d=>catView(d),recon:d=>reconView(d),rcpt:d=>form(d.id,{amend:!!d.amend}),pvp:d=>pvProd(d),sup:d=>supView(d),supd:d=>supDetail(d)};
+const V={scan:()=>scan(),home:async()=>{await home();pendBanner();memCards()},list:()=>list(),set:()=>settings(),rl:d=>recList(d),cat:d=>catView(d),recon:d=>reconView(d),rcpt:d=>form(d.id,{amend:!!d.amend}),pvp:d=>pvProd(d),sup:d=>supView(d),pall:d=>pallView(d),supd:d=>supDetail(d)};
 async function render(d){if(!V[d.v])d={v:"home"};S.v=d;if(["home","list","set"].includes(d.v))S.tab=d.v;
  try{await V[d.v](d)}catch(e){log("view",e);errView(e,()=>render(d))}}
 function errView(e,retry){shell(`<h2>เปิดหน้านี้ไม่ได้</h2><div class="card"><pre>${esc(msg(e))}</pre><div class="bar"><button class="p" id="rt">ลองใหม่</button><button class="s" id="eb">กลับ</button></div></div>`);$("#rt").onclick=()=>run(retry);$("#eb").onclick=()=>run(back)}
@@ -477,22 +477,85 @@ function miniSp(vals,tn,avg){const a=vals.map(Number).filter(Number.isFinite),W=
  if(a.length<2)return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="2" y1="17" x2="${W-2}" y2="17" stroke-width="2" stroke-dasharray="3 3"/></svg>`;
  const all=av==null?a:[...a,av],lo=Math.min(...all),hi=Math.max(...all),sp=hi-lo||1,X=i=>2+i*(W-4)/(a.length-1),Y=v=>H-4-(v-lo)/sp*(H-8),pts=a.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
  return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polygon points="${X(0).toFixed(1)},${H} ${pts} ${X(a.length-1).toFixed(1)},${H}" class="ar"/>${av==null?"":`<line class="avl" x1="2" x2="${W-2}" y1="${Y(av).toFixed(1)}" y2="${Y(av).toFixed(1)}" stroke-width="1.2" stroke-dasharray="3 3"/>`}<polyline points="${pts}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
+/* ===== v0.9.12 Smart Price Watchlist =====
+   ค่าเริ่มต้น (ผู้ใช้ยังไม่ตั้งค่า) = 6 สินค้า/หน่วยที่มียอดซื้อสูงสุดในช่วงที่เลือก (ยอดรวมตามฐานราคาที่เลือก) และมีราคาต่อหน่วยจริงในช่วงนั้น — เงื่อนไขเดิมของระบบ
+   รายการของผู้ใช้เก็บในตาราง price_watchlists (แยกผู้ใช้+Workspace, RLS) ถ้ายังไม่ได้รัน migration 024 จะใช้รายการอัตโนมัติและซ่อนปุ่มจัดการ */
+const noWlE=e=>/price_watchlists|schema cache|Could not find|does not exist/i.test(e?.message||"");
+async function wlGet(){if(S.noWl||!S.user)return null;try{const r=await q(sb.from("price_watchlists").select("product_ids").eq("workspace_id",S.ws).eq("user_id",S.user.id).maybeSingle());S.wl=r&&r.product_ids&&r.product_ids.length?r.product_ids:null;return S.wl}catch(e){log("wl",e);if(noWlE(e))S.noWl=true;return null}}
+async function wlSave(ids){if(!ids||!ids.length){await q(sb.from("price_watchlists").delete().eq("workspace_id",S.ws).eq("user_id",S.user.id));S.wl=null}else{await q(sb.from("price_watchlists").upsert({workspace_id:S.ws,user_id:S.user.id,product_ids:ids,updated_at:new Date().toISOString()},{onConflict:"workspace_id,user_id"}));S.wl=ids}}
+const WL_MAX=20;
+function ptBuild(M,f,t,ls){const inR=d=>(!f||d>=f)&&(!t||d<=t),it=new Map(ls.map(x=>[x.item_id,x.category_id||""])),rows=[];
+ for(const P of M)for(const D of Object.values(P.dims)){const inr=D.rows.filter(x=>inR(x.day));
+  if(!inr.length){rows.push({P,D,cur:null,last:D.rows[0],pct:null,spend:0,hist:[],cat:undefined,avg:null,n:0});continue}
+  const cur=inr[0],spend=inr.reduce((a,x)=>a+x.total,0),qty=inr.reduce((a,x)=>a+x.qty,0),avg=qty>0?spend/qty:null,hist=inr.slice(0,10).reverse().map(x=>x.unit_price),
+   hit=inr.find(x=>it.has(x.item_id)),cat=hit?it.get(hit.item_id):undefined,pct=avg>0&&inr.length>1?(cur.unit_price-avg)/avg*100:null;
+  rows.push({P,D,cur,last:cur,pct,spend,hist,cat,avg,n:inr.length})}
+ return rows}
+const ptAuto=all=>all.filter(r=>r.n>0).sort((a,b)=>b.spend-a.spend).slice(0,6);
+function ptRows(ids,all,names){const out=[];for(const id of ids){const rs=all.filter(r=>r.P.product_id===id);
+  if(!rs.length){out.push({nodata:true,P:{product_id:id,name:names.get(id)||"สินค้า"},n:0});continue}
+  const inr=rs.filter(r=>r.n>0).sort((a,b)=>b.spend-a.spend);out.push(...(inr.length?inr:[rs[0]]))}
+ return out}
+function ptRow(r,i,o={}){const L=r.D?fU(r.D.unit):"",pid=r.P.product_id,
+  star=o.star?`<button type="button" class="wst${o.on?" on":""}" data-pid="${pid}" aria-pressed="${o.on?"true":"false"}" aria-label="${o.on?"เลิกติดตาม ":"ติดตาม "}${esc(r.P.name)}">${o.on?"★":"☆"}</button>`:"";
+ if(r.nodata)return `<div class="prw st"><div class="pn"><div class="pnl">${star}<b>${esc(r.P.name)}</b></div><div class="mute">ยังไม่มีข้อมูลราคาต่อหน่วย (ยังไม่ผูกหน่วย/ปริมาณจากใบเสร็จที่ยืนยันแล้ว)</div></div></div>`;
+ if(r.n===0)return `<div class="prw st"><div class="pn"><div class="pnl">${star}<b>${esc(r.P.name)}</b></div><div class="mute">ซื้อล่าสุด ${thS(r.last.day)}</div></div><div class="pa"><span class="mute">ไม่มีการซื้อในช่วงนี้</span></div></div>`;
+ const tn=r.pct==null?"fl":tone(r.pct),lbl=r.n<2?"ซื้อครั้งเดียวในช่วงนี้":tn==="fl"?"= ค่าเฉลี่ย":(r.pct>0?"▲ ":"▼ ")+Math.abs(r.pct).toFixed(2)+"%";
+ return `<div class="prw${r.cat!==undefined?" tap":""}" data-i="${i}"${r.cat!==undefined?' role="button" tabindex="0"':""}><div class="pn"><div class="pnl">${star}<b>${esc(r.P.name)}</b></div><div class="mute">ซื้อล่าสุด ${thS(r.cur.day)}${r.D&&r.D.unit&&o.unit?" · ต่อ"+L:""}</div></div><div class="pa"><b class="num">${baht(r.avg)}</b><span class="mute">/${L} · เฉลี่ย</span></div><div class="ps">${miniSp(r.hist,tn,r.avg)}</div><div class="pl"><span class="mute">ล่าสุด <b class="num">${baht(r.cur.unit_price)}</b>/${L}</span><div class="pc ${tn}">${lbl}</div></div></div>`}
+function ptWire(root,list,f,t){root.querySelectorAll(".prw.tap").forEach(e=>{const r=list[+e.dataset.i],go1=()=>run(()=>push({v:"pvp",f,t,cat:r.cat,name:(R.cats.find(c=>c.id===r.cat)||{}).name||"ไม่ระบุหมวด",key:"p:"+r.P.product_id}));e.onclick=ev=>{if(ev.target.closest(".wst"))return;go1()};e.onkeydown=ev=>{if(ev.target.closest(".wst"))return;if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();go1()}}})}
+const WL_TIP="ราคาเฉลี่ยถ่วงน้ำหนักตามปริมาณซื้อในช่วงที่เลือก · ตัวเลขใหญ่คือราคาเฉลี่ย ส่วน “ล่าสุด” คือราคาซื้อครั้งล่าสุด · ▲ ราคาล่าสุดสูงกว่าราคาเฉลี่ย (สีชมพู) · ▼ ต่ำกว่าราคาเฉลี่ย (สีเขียว) · % เทียบกับราคาเฉลี่ย ไม่ใช่ราคาซื้อครั้งก่อน · เส้นประในกราฟ = ราคาเฉลี่ย · สินค้าเดียวกัน หน่วยเดียวกัน ฐานราคาเดียวกัน เฉพาะใบเสร็จที่ยืนยันแล้ว",
+ WL_TIP2=" · รายการอัตโนมัติ = 6 สินค้าที่ซื้อมูลค่าสูงสุดในช่วงที่เลือก (ที่มีราคาต่อหน่วย) กดไอคอนจัดการเพื่อเลือกรายการเอง";
+const WL_ICON='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>';
 async function priceTrack(ls,f,t){const my=TOK;let box=$("#ptrk");if(!box)return;
- try{const pts=await q(sb.from("v_price_points").select(PCOLS).order("purchased_at",{ascending:false}).limit(3000));
+ try{const [pts,wl]=await Promise.all([q(sb.from("v_price_points").select(PCOLS).order("purchased_at",{ascending:false}).limit(3000)),wlGet()]);
   if(my!==TOK||!$("#ptrk"))return;box=$("#ptrk");
-  const M=buildPriceModel(pts,S.pb||"paid"),inR=d=>(!f||d>=f)&&(!t||d<=t),it=new Map(ls.map(x=>[x.item_id,x.category_id||""])),rows=[];
-  for(const P of M)for(const D of Object.values(P.dims)){const k=D.rows.findIndex(x=>inR(x.day));if(k<0)continue;
-   const cur=D.rows[k],inr=D.rows.filter(x=>inR(x.day)),spend=inr.reduce((a,x)=>a+x.total,0),qty=inr.reduce((a,x)=>a+x.qty,0),avg=qty>0?spend/qty:null,hist=inr.slice(0,10).reverse().map(x=>x.unit_price);
-   const hit=inr.find(x=>it.has(x.item_id)),cat=hit?it.get(hit.item_id):undefined,pct=avg>0&&inr.length>1?(cur.unit_price-avg)/avg*100:null;
-   rows.push({P,D,cur,pct,spend,hist,cat,avg,n:inr.length})}
-  rows.sort((a,b)=>b.spend-a.spend);const top=rows.slice(0,6);
-  const head=`<div class="sch"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาเฉลี่ยต่อหน่วย</span>${infB()}</div>${infT("ราคาเฉลี่ยถ่วงน้ำหนักตามปริมาณซื้อในช่วงที่เลือก · ตัวเลขใหญ่คือราคาเฉลี่ย ส่วน “ล่าสุด” คือราคาซื้อครั้งล่าสุด · ▲ ราคาล่าสุดสูงกว่าราคาเฉลี่ย (สีชมพู) · ▼ ต่ำกว่าราคาเฉลี่ย (สีเขียว) · % เทียบกับราคาเฉลี่ย ไม่ใช่ราคาซื้อครั้งก่อน · เส้นประในกราฟ = ราคาเฉลี่ย · สินค้าเดียวกัน หน่วยเดียวกัน ฐานราคาเดียวกัน เฉพาะใบเสร็จที่ยืนยันแล้ว")}`;
-  if(!top.length){box.innerHTML=head+`<div class="empty">${ILLU_EMPTY}<div class="mute">ยังไม่มีประวัติราคาในช่วงนี้ — ยืนยันใบเสร็จและผูกสินค้า ระบบจะแสดงราคาล่าสุดและแนวโน้มให้อัตโนมัติ</div></div>`;return}
-  box.innerHTML=head+top.map((r,i)=>{const tn=r.pct==null?"fl":tone(r.pct),L=fU(r.D.unit),lbl=r.n<2?"ซื้อครั้งเดียวในช่วงนี้":tn==="fl"?"= ค่าเฉลี่ย":(r.pct>0?"▲ ":"▼ ")+Math.abs(r.pct).toFixed(2)+"%";
-   return `<div class="prw${r.cat!==undefined?" tap":""}" data-i="${i}"${r.cat!==undefined?' role="button" tabindex="0"':""}><div class="pn"><b>${esc(r.P.name)}</b><div class="mute">ซื้อล่าสุด ${thS(r.cur.day)}</div></div><div class="pa"><b class="num">${baht(r.avg)}</b><span class="mute">/${L} · เฉลี่ย</span></div><div class="ps">${miniSp(r.hist,tn,r.avg)}</div><div class="pl"><span class="mute">ล่าสุด <b class="num">${baht(r.cur.unit_price)}</b>/${L}</span><div class="pc ${tn}">${lbl}</div></div></div>`}).join("");
-
-  box.querySelectorAll(".prw.tap").forEach(e=>{const r=top[+e.dataset.i],go1=()=>run(()=>push({v:"pvp",f,t,cat:r.cat,name:(R.cats.find(c=>c.id===r.cat)||{}).name||"ไม่ระบุหมวด",key:"p:"+r.P.product_id}));e.onclick=go1;e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();go1()}}})
+  const M=buildPriceModel(pts,S.pb||"paid"),all=ptBuild(M,f,t,ls),auto=ptAuto(all);S.ptc={ls,f,t,M,all,auto};
+  const custom=!!(wl&&wl.length);let names=new Map(M.map(P=>[P.product_id,P.name]));
+  if(custom){const miss=wl.filter(id=>!names.has(id));if(miss.length){try{for(const p of await q(sb.from("products").select("id,name").in("id",miss)))names.set(p.id,p.name)}catch(e){log("wln",e)}}}
+  const top=custom?ptRows(wl,all,names):auto;
+  const head=`<div class="sch"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาเฉลี่ยต่อหน่วย</span>${custom?'<span class="wlc">รายการของฉัน</span>':""}${infB()}${S.noWl?"":`<button type="button" class="ibt" id="wlb" aria-label="จัดการรายการติดตาม">${WL_ICON}</button>`}</div>${infT(WL_TIP+(S.noWl?"":WL_TIP2))}`,
+   foot=`<button type="button" class="s wall" id="pall">ดูราคาสินค้าทั้งหมด ›</button>`;
+  if(!top.length){box.innerHTML=head+`<div class="empty">${ILLU_EMPTY}<div class="mute">ยังไม่มีประวัติราคาในช่วงนี้ — ยืนยันใบเสร็จและผูกสินค้า ระบบจะแสดงราคาล่าสุดและแนวโน้มให้อัตโนมัติ</div></div>`+foot}
+  else box.innerHTML=head+top.map((r,i)=>ptRow(r,i)).join("")+foot;
+  ptWire(box,top,f,t);const pa=$("#pall");if(pa)pa.onclick=()=>run(()=>push({v:"pall",f,t}));const wb=$("#wlb");if(wb)wb.onclick=()=>wlSheet(custom?wl:auto.map(r=>r.P.product_id).filter((x,i,a)=>a.indexOf(x)===i));
  }catch(e){log("ptrk",e);if(noPriceMig(e)){S.noPrice=true;box.remove()}else box.innerHTML=`<div class="lr"><b>ติดตามราคาวัตถุดิบ</b></div><div class="mute">โหลดข้อมูลราคาไม่สำเร็จ ลองเปิดหน้านี้ใหม่</div>`}}
+async function wlSheet(init){let cur=[...init],prods=[],err="",qs="";const C=S.ptc,has=new Set((C?.M||[]).map(P=>P.product_id));
+ try{prods=await loadProducts()}catch(e){log("wlp",e)}
+ const nm=new Map(prods.map(p=>[p.id,p.name]));for(const P of C?.M||[])if(!nm.has(P.product_id))nm.set(P.product_id,P.name);
+ sheet(`<h3 style="margin:0 0 4px">จัดการรายการติดตามราคา</h3><div class="mute" id="wlm"></div><div id="wll"></div><label style="margin-top:10px">เพิ่มสินค้า<input id="wls" type="search" placeholder="พิมพ์ชื่อสินค้าเพื่อค้นหา" autocomplete="off"></label><div id="wlc"></div><div class="warn" id="wle" hidden></div><div class="wlbt"><button type="button" class="p" id="wlsv">บันทึก</button><button type="button" class="s" id="wlau">กลับไปใช้รายการอัตโนมัติ</button></div>`,el=>{
+  const paint=()=>{el.querySelector("#wlm").textContent=`ติดตาม ${cur.length} จาก ${WL_MAX} รายการ · เรียงตามลำดับที่แสดงบน Dashboard`;
+   el.querySelector("#wll").innerHTML=cur.length?cur.map((id,i)=>`<div class="wli" data-id="${id}"><span class="wn">${esc(nm.get(id)||"สินค้า")}${has.has(id)?"":' <span class="mute">· ยังไม่มีข้อมูลราคา</span>'}</span><button type="button" class="wb" data-m="up" aria-label="เลื่อนขึ้น"${i?"":" disabled"}>↑</button><button type="button" class="wb" data-m="dn" aria-label="เลื่อนลง"${i<cur.length-1?"":" disabled"}>↓</button><button type="button" class="wb x" data-m="rm" aria-label="ลบออก">✕</button></div>`).join(""):`<div class="mute" style="padding:8px 0">ยังไม่มีรายการ — ค้นหาแล้วเพิ่มสินค้าด้านล่าง หรือกลับไปใช้รายการอัตโนมัติ</div>`;
+   const k=qs.trim().toLowerCase(),cs=k?prods.filter(p=>!cur.includes(p.id)&&String(p.name).toLowerCase().includes(k)).slice(0,30):[];
+   el.querySelector("#wlc").innerHTML=k?(cs.length?cs.map(p=>`<div class="wli" data-id="${p.id}"><span class="wn">${esc(p.name)}${has.has(p.id)?"":' <span class="mute">· ยังไม่มีข้อมูลราคา</span>'}</span><button type="button" class="wb add" data-m="add">+ เพิ่ม</button></div>`).join(""):`<div class="mute" style="padding:6px 0">ไม่พบสินค้า</div>`):"";
+   const e=el.querySelector("#wle");e.hidden=!err;e.textContent=err};
+  el.addEventListener("click",ev=>{const b=ev.target.closest("[data-m]");if(!b)return;const id=b.closest(".wli").dataset.id,i=cur.indexOf(id);err="";
+   if(b.dataset.m==="add"){if(cur.length>=WL_MAX)err=`ติดตามได้สูงสุด ${WL_MAX} รายการ`;else{cur.push(id);qs="";el.querySelector("#wls").value=""}}
+   else if(b.dataset.m==="rm")cur.splice(i,1);else if(b.dataset.m==="up"&&i>0)[cur[i-1],cur[i]]=[cur[i],cur[i-1]];else if(b.dataset.m==="dn"&&i<cur.length-1)[cur[i+1],cur[i]]=[cur[i],cur[i+1]];paint()});
+  el.querySelector("#wls").oninput=ev=>{qs=ev.target.value;paint()};
+  const fin=async(ids,msg)=>{try{await wlSave(ids);closeSheet();toast(msg);if(C)await priceTrack(C.ls,C.f,C.t)}catch(e){log("wlsave",e);err="บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง";paint()}};
+  el.querySelector("#wlsv").onclick=()=>fin(cur,cur.length?"บันทึกรายการติดตามแล้ว":"ใช้รายการอัตโนมัติ");
+  el.querySelector("#wlau").onclick=()=>fin(null,"กลับไปใช้รายการอัตโนมัติแล้ว");
+  paint()})}
+const PA_SORT=[["spend","ยอดจัดซื้อสูงสุด"],["name","ชื่อสินค้า ก–ฮ"],["up","ราคาเพิ่มขึ้น (เทียบค่าเฉลี่ย)"],["dn","ราคาลดลง (เทียบค่าเฉลี่ย)"]];
+async function pallView(d){const sub=esc(perTx(d));shell(hdr("ราคาสินค้าทั้งหมด",sub)+skel());wireBack();const my=TOK;let pts,ls,prods=[],wl;
+ try{[pts,ls,wl]=await Promise.all([q(sb.from("v_price_points").select(PCOLS).order("purchased_at",{ascending:false}).limit(3000)),lns(d.f,d.t),wlGet()]);try{prods=await loadProducts()}catch(e){log("pap",e)}}
+ catch(e){if(noPriceMig(e)){S.noPrice=true;shell(hdr("ราคาสินค้าทั้งหมด",sub)+`<div class="card"><p class="mute">${NOMIG3}</p></div>`);return wireBack()}log("pall",e);return errView(e,()=>pallView(d))}
+ if(my!==TOK)return;const PA=S.pa||(S.pa={q:"",sort:"spend"});
+ const draw=()=>{const M=buildPriceModel(pts,S.pb||"paid"),all=ptBuild(M,d.f,d.t,ls),auto=ptAuto(all).map(r=>r.P.product_id),inM=new Set(M.map(P=>P.product_id));
+  let list=all.slice();for(const p of prods)if(!inM.has(p.id))list.push({nodata:true,P:{product_id:p.id,name:p.name},n:0});
+  const watch=()=>new Set(S.wl&&S.wl.length?S.wl:auto),rank=r=>r.nodata?3:r.n===0?2:r.pct==null?1:0;
+  const rows=()=>{const k=PA.q.trim().toLowerCase();let L=k?list.filter(r=>String(r.P.name).toLowerCase().includes(k)):list.slice();
+   const nm=(a,b)=>String(a.P.name).localeCompare(String(b.P.name),"th");
+   if(PA.sort==="name")L.sort(nm);else if(PA.sort==="spend")L.sort((a,b)=>(b.n>0)-(a.n>0)||b.spend-a.spend||rank(a)-rank(b)||nm(a,b));
+   else{const sg=PA.sort==="up"?-1:1;L.sort((a,b)=>(a.pct==null)-(b.pct==null)||(a.pct==null?0:sg*(a.pct-b.pct))||rank(a)-rank(b)||nm(a,b))}
+   return L};
+  shell(hdr("ราคาสินค้าทั้งหมด",sub)+`<div class="card"><label>ค้นหาสินค้า<input id="pas" type="search" value="${esc(PA.q)}" placeholder="พิมพ์ชื่อสินค้า" autocomplete="off"></label><label>เรียงตาม<select id="pao">${sel(PA_SORT,PA.sort)}</select></label>${basisBar()}</div><div id="pal"></div>`);
+  const paint=()=>{const L=rows(),w=watch();$("#pal").innerHTML=`<div class="mute" style="margin:0 2px 6px">${L.length} รายการ · ★ = กำลังติดตามบน Dashboard${PA.sort==="up"||PA.sort==="dn"?" · เรียงตามส่วนต่างระหว่างราคาล่าสุดกับราคาเฉลี่ย (ไม่ใช่ราคาซื้อครั้งก่อน)":""}</div>`+(L.length?`<div class="card ptk">${L.map((r,i)=>ptRow(r,i,{star:!S.noWl,on:w.has(r.P.product_id)})).join("")}</div>`:`<div class="card"><p class="mute">ไม่พบสินค้า</p></div>`);
+   ptWire($("#pal"),L,d.f,d.t);
+   $("#pal").querySelectorAll(".wst").forEach(b=>b.onclick=async ev=>{ev.stopPropagation();if(S.wlb)return;const pid=b.dataset.pid,on=b.classList.contains("on");let c=S.wl&&S.wl.length?[...S.wl]:[...auto];
+    if(on)c=c.filter(x=>x!==pid);else if(c.length>=WL_MAX)return toast(`ติดตามได้สูงสุด ${WL_MAX} รายการ`);else c.push(pid);
+    S.wlb=true;try{await wlSave(c.length?c:null);toast(on?"เลิกติดตามแล้ว":"เพิ่มในรายการติดตามแล้ว");paint()}catch(e){log("wlstar",e);toast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง")}finally{S.wlb=false}})};
+  wireBack();basisW(draw);$("#pas").oninput=e=>{PA.q=e.target.value;paint()};$("#pao").onchange=e=>{PA.sort=e.target.value;paint()};paint()};draw()}
 function trendSvg(D){const a=[...D.rows].reverse();if(a.length<2)return `<div class="mute" style="padding:12px 0">ซื้อครั้งเดียว — ยังไม่มีแนวโน้มให้เทียบ</div>`;
  const W=Math.round(Math.min(Math.max((window.innerWidth||360)-72,280),720)),H=170,PL=52,PR=14,PT=14,PB=30,ys=a.map(x=>x.unit_price),lo=Math.min(...ys),hi=Math.max(...ys),sp=hi-lo||1,flat=hi===lo;
  const X=i=>PL+i*(W-PL-PR)/(a.length-1),Y=v=>flat?(PT+H-PB)/2:H-PB-(v-lo)/sp*(H-PB-PT),pts=a.map((x,i)=>`${X(i).toFixed(1)},${Y(x.unit_price).toFixed(1)}`).join(" "),last=a[a.length-1],tn=tone(a.length>1&&a[a.length-2].unit_price>0?(last.unit_price-a[a.length-2].unit_price)/a[a.length-2].unit_price*100:null);
