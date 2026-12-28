@@ -205,7 +205,7 @@ async function home(){const d=S.d||(S.d={p:"month",m:+today().slice(5,7),y:+toda
  <div class="tiles"><div class="tile t-info tap" role="button" tabindex="0" data-a="${kB}"><div class="tl">จำนวนใบเสร็จ <span class="chev">›</span></div><div class="tv num">${nr}</div></div>
  <div class="tile t-lav"><div class="tl">ก่อน VAT</div><div class="tv num">${baht(bef)}</div><div class="ts">VAT ${baht(vat)}</div></div>
  <div class="tile t-amb"><div class="tl">ส่วนลดรวม</div><div class="tv num">${baht(ld==null?bdisc:bdisc+ld/100)}</div><div class="ts">${ld==null?"ส่วนลดท้ายบิล":`(รายสินค้า ${baht(ld/100)} + ท้ายบิล ${baht(bdisc)})`}</div></div></div>
- ${S.noPrice?"":`<div class="card ptk" id="ptrk"><div class="lr"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาซื้อล่าสุดต่อหน่วย</span></div><div class="mute" style="padding:8px 0">กำลังโหลด…</div></div>`}
+ ${S.noPrice?"":`<div class="card ptk" id="ptrk"><div class="lr"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาเฉลี่ยต่อหน่วย</span></div><div class="mute" style="padding:8px 0">กำลังโหลด…</div></div>`}
  ${keys.length?`<div class="card"><b>${kind==="d"?"รายวัน":"รายเดือน"}</b> <span class="mute">แตะแท่งกราฟเพื่อดูรายละเอียด</span>${chart(m,keys,lab)}</div>`:""}
  <div class="card"><b>แยกตามหมวดหมู่</b> <span class="mute">แตะเพื่อดูรายการสินค้า</span>${donutCard(catItems,A,{base:catSum,ctr:baht0(catSum),lab:"รวมทุกหมวด"})}${warn}</div>
  <div class="card tap" role="button" tabindex="0" data-a="${ai({v:"sup",f,t})}"><div class="lr"><span class="ll"><b>ผู้ขาย</b> <span class="mute">ยอดจัดซื้อ สัดส่วน เปรียบเทียบราคา</span></span><span class="chev">›</span></div></div><div class="card"><b>แยกตามบัญชีที่ใช้ชำระ</b>${pmItems.length===1?pmOne(pmItems[0],A,pmc):donutCard(pmItems,A,{base:tot,ctr:baht0(tot),lab:"จ่ายจริง"})}</div><div class="card"><b>แยกตามร้านค้า (10 อันดับ)</b>${donutCard(stItems,A,{base:tot,ctr:baht0(tot),lab:"จ่ายจริง",other:Math.round((cents(tot)-stItems.reduce((a,x)=>a+cents(x[1]),0)))/100,bars:true})}</div><p class="mute" style="text-align:center">Bill OS v${esc(C.VERSION)}</p>`);
@@ -473,23 +473,23 @@ async function priceCard(p){const box=$("#pcard");if(!box||!p.id||S.noPrice)retu
 const UFULL={kg:"กิโลกรัม",l:"ลิตร",pcs:"ชิ้น"};
 const tone=p=>p==null?"fl":p>0.005?"up":p<-0.005?"dn":"fl";
 const pctTxt=p=>p==null?"":(p>0.005?"+":"")+p.toFixed(2)+"%";
-function miniSp(vals,tn){const a=vals.map(Number).filter(Number.isFinite),W=84,H=30;
- if(a.length<2)return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="2" y1="15" x2="${W-2}" y2="15" stroke-width="2" stroke-dasharray="3 3"/></svg>`;
- const lo=Math.min(...a),hi=Math.max(...a),sp=hi-lo||1,X=i=>2+i*(W-4)/(a.length-1),Y=v=>H-4-(v-lo)/sp*(H-10),pts=a.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
- return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polygon points="${X(0).toFixed(1)},${H} ${pts} ${X(a.length-1).toFixed(1)},${H}" class="ar"/><polyline points="${pts}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
+function miniSp(vals,tn,avg){const a=vals.map(Number).filter(Number.isFinite),W=110,H=34,av=Number.isFinite(avg)?avg:null;
+ if(a.length<2)return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="2" y1="17" x2="${W-2}" y2="17" stroke-width="2" stroke-dasharray="3 3"/></svg>`;
+ const all=av==null?a:[...a,av],lo=Math.min(...all),hi=Math.max(...all),sp=hi-lo||1,X=i=>2+i*(W-4)/(a.length-1),Y=v=>H-4-(v-lo)/sp*(H-8),pts=a.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+ return `<svg class="msp ${tn}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polygon points="${X(0).toFixed(1)},${H} ${pts} ${X(a.length-1).toFixed(1)},${H}" class="ar"/>${av==null?"":`<line class="avl" x1="2" x2="${W-2}" y1="${Y(av).toFixed(1)}" y2="${Y(av).toFixed(1)}" stroke-width="1.2" stroke-dasharray="3 3"/>`}<polyline points="${pts}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`}
 async function priceTrack(ls,f,t){const my=TOK;let box=$("#ptrk");if(!box)return;
  try{const pts=await q(sb.from("v_price_points").select(PCOLS).order("purchased_at",{ascending:false}).limit(3000));
   if(my!==TOK||!$("#ptrk"))return;box=$("#ptrk");
   const M=buildPriceModel(pts,S.pb||"paid"),inR=d=>(!f||d>=f)&&(!t||d<=t),it=new Map(ls.map(x=>[x.item_id,x.category_id||""])),rows=[];
   for(const P of M)for(const D of Object.values(P.dims)){const k=D.rows.findIndex(x=>inR(x.day));if(k<0)continue;
-   const cur=D.rows[k],prev=D.rows[k+1]||null,inr=D.rows.filter(x=>inR(x.day)),spend=inr.reduce((a,x)=>a+x.total,0),hist=D.rows.slice(k,k+10).reverse().map(x=>x.unit_price);
-   const hit=inr.find(x=>it.has(x.item_id)),cat=hit?it.get(hit.item_id):undefined,pct=prev&&prev.unit_price>0?(cur.unit_price-prev.unit_price)/prev.unit_price*100:null;
-   rows.push({P,D,cur,pct,spend,hist,cat})}
+   const cur=D.rows[k],inr=D.rows.filter(x=>inR(x.day)),spend=inr.reduce((a,x)=>a+x.total,0),qty=inr.reduce((a,x)=>a+x.qty,0),avg=qty>0?spend/qty:null,hist=inr.slice(0,10).reverse().map(x=>x.unit_price);
+   const hit=inr.find(x=>it.has(x.item_id)),cat=hit?it.get(hit.item_id):undefined,pct=avg>0&&inr.length>1?(cur.unit_price-avg)/avg*100:null;
+   rows.push({P,D,cur,pct,spend,hist,cat,avg,n:inr.length})}
   rows.sort((a,b)=>b.spend-a.spend);const top=rows.slice(0,6);
-  const head=`<div class="lr"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาซื้อล่าสุดต่อหน่วย</span></div>`;
+  const head=`<div class="lr"><b>ติดตามราคาวัตถุดิบ</b><span class="mute">ราคาเฉลี่ยต่อหน่วย</span></div>`;
   if(!top.length){box.innerHTML=head+`<div class="empty">${ILLU_EMPTY}<div class="mute">ยังไม่มีประวัติราคาในช่วงนี้ — ยืนยันใบเสร็จและผูกสินค้า ระบบจะแสดงราคาล่าสุดและแนวโน้มให้อัตโนมัติ</div></div>`;return}
-  box.innerHTML=head+top.map((r,i)=>{const tn=tone(r.pct),L=fU(r.D.unit);
-   return `<div class="prw${r.cat!==undefined?" tap":""}" data-i="${i}"${r.cat!==undefined?' role="button" tabindex="0"':""}><div class="pn"><b>${esc(r.P.name)}</b><div class="mute">ราคาซื้อล่าสุด · ${esc(r.cur.day.slice(8))}/${+r.cur.day.slice(5,7)}</div></div>${miniSp(r.hist,tn)}<div class="pp"><b class="num">${baht(r.cur.unit_price)}</b><span class="mute">/${L}</span><div class="pc ${tn}">${r.pct==null?"ซื้อครั้งแรก":pctTxt(r.pct)}</div></div></div>`}).join("")+`<div class="mute" style="font-size:12px;margin-top:6px">เทียบกับการซื้อครั้งก่อนของสินค้าเดียวกัน หน่วยเดียวกัน และฐานราคาเดียวกัน (${(S.pb||"paid")==="pre"?"ก่อน VAT":"จ่ายจริง"})</div>`;
+  box.innerHTML=head+top.map((r,i)=>{const tn=r.pct==null?"fl":tone(r.pct),L=fU(r.D.unit),lbl=r.n<2?"ซื้อครั้งเดียวในช่วงนี้":tn==="fl"?"เท่ากับราคาเฉลี่ย":pctTxt(r.pct)+" จากราคาเฉลี่ย";
+   return `<div class="prw${r.cat!==undefined?" tap":""}" data-i="${i}"${r.cat!==undefined?' role="button" tabindex="0"':""}><div class="pn"><b>${esc(r.P.name)}</b><div class="mute">ซื้อล่าสุด ${thS(r.cur.day)}</div></div><div class="pa"><b class="num">${baht(r.avg)}</b><span class="mute">/${L} · เฉลี่ย</span></div><div class="ps">${miniSp(r.hist,tn,r.avg)}</div><div class="pl"><span class="mute">ล่าสุด <b class="num">${baht(r.cur.unit_price)}</b>/${L}</span><div class="pc ${tn}">${lbl}</div></div></div>`}).join("")+`<div class="mute" style="font-size:12px;margin-top:6px">ราคาเฉลี่ยถ่วงน้ำหนักตามปริมาณซื้อในช่วงที่เลือก · % คือราคาล่าสุดเทียบกับราคาเฉลี่ย (ไม่ใช่ราคาซื้อครั้งก่อน) · เส้นประ = ราคาเฉลี่ย · สินค้าเดียวกัน หน่วยเดียวกัน ฐาน${(S.pb||"paid")==="pre"?"ก่อน VAT":"จ่ายจริง"} · เฉพาะใบเสร็จที่ยืนยันแล้ว</div>`;
   box.querySelectorAll(".prw.tap").forEach(e=>{const r=top[+e.dataset.i],go1=()=>run(()=>push({v:"pvp",f,t,cat:r.cat,name:(R.cats.find(c=>c.id===r.cat)||{}).name||"ไม่ระบุหมวด",key:"p:"+r.P.product_id}));e.onclick=go1;e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();go1()}}})
  }catch(e){log("ptrk",e);if(noPriceMig(e)){S.noPrice=true;box.remove()}else box.innerHTML=`<div class="lr"><b>ติดตามราคาวัตถุดิบ</b></div><div class="mute">โหลดข้อมูลราคาไม่สำเร็จ ลองเปิดหน้านี้ใหม่</div>`}}
 function trendSvg(D){const a=[...D.rows].reverse();if(a.length<2)return `<div class="mute" style="padding:12px 0">ซื้อครั้งเดียว — ยังไม่มีแนวโน้มให้เทียบ</div>`;

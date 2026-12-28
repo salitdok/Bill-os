@@ -242,3 +242,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .sr2f{margin-top:2px;font-size:13px;overflow-wrap:anywhere}
 .sr2bar{height:10px;border-radius:6px;background:var(--line);margin:6px 0 4px;overflow:hidden}.sr2bar i{display:block;height:100%;border-radius:6px;background:var(--c1)}.sr2bar.lo i{background:var(--good)}
 .sr2m{font-size:13px}.sr2d{color:var(--up);font-weight:600;white-space:nowrap}.sr2x{margin-top:12px;font-size:13px}
+
+/* v0.9.11 Dashboard ติดตามราคา: ราคาเฉลี่ยเป็นข้อมูลหลัก, ล่าสุดเป็นรอง, เส้นประ = ค่าเฉลี่ย */
+.prw{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:6px;align-items:center}
+.prw .pa{text-align:right;white-space:nowrap}.prw .pa b{font-size:24px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}.prw .pa .mute{font-size:13px;margin-left:2px}
+.prw .ps{min-width:0}.prw .pl{text-align:right;font-size:13.5px;min-width:0}.prw .pl .num{font-size:14px;color:var(--ink)}.prw .pl .pc{font-size:13px;margin-top:1px}
+.msp{width:110px;height:34px;flex:0 0 110px}.msp line.avl{stroke:var(--mute);color:var(--mute);opacity:.8}
