@@ -269,3 +269,25 @@ button.wall{width:100%;margin-top:8px}
 .wb{flex:0 0 auto;min-width:44px;min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}.wb.x{color:var(--bad)}.wb.add{color:var(--acf);background:var(--ac);border-color:var(--ac);font-size:14px;font-weight:600;min-width:72px}.wb:disabled{opacity:.35}
 .wlbt{display:flex;flex-direction:column;gap:8px;margin-top:14px}.wlbt button{width:100%}
 #pal .card.ptk{padding:6px 14px}#pal .card.ptk .prw:last-child{border-bottom:0}
+
+/* v0.9.13 Product Detail: ภาพรวมราคา/แนวโน้ม/สถิติ/สรุป ตามมาตรฐานเดียวกับ Watchlist */
+.trd line.avl{stroke:var(--mute);stroke-dasharray:5 4;opacity:.9}
+.hero-c.pr .hc-top{margin-bottom:0}.hero-c.pr .hc-top .inf{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3);color:#fff}
+.hero-c.pr .infb{position:relative;background:rgba(0,0,0,.28);color:#fff}
+.hero-c.pr .hc-row{align-items:flex-end}.hero-c.pr .hc-row .num{font-size:17px}
+.pvc{flex:0 0 auto;font-size:15px;font-weight:700;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.92)}.pvc.up{color:#b4234f}.pvc.dn{color:#0a7d5f}.pvc.fl{color:#4b5a63}
+details.mo{margin-top:10px}details.mo summary{cursor:pointer;color:var(--mute);min-height:32px;display:flex;align-items:center}
+
+/* v0.9.13 Dynamic Price Color System — โทนสีตามสถานะราคาล่าสุดเทียบราคาเฉลี่ย (ชุดเดียวกับ Watchlist/กราฟ): ต่ำกว่า=มิ้นต์/ทีลเข้ม สูงกว่า=โรส/เบอร์กันดีหม่น เท่ากับ/ข้อมูลไม่พอ=สเลทเทา */
+.hero-c.pd-dn{--hero1:#14675A;--hero2:#0A3F3A;box-shadow:0 10px 26px rgba(17,91,80,.24)}
+.hero-c.pd-up{--hero1:#93324F;--hero2:#5B1C34;box-shadow:0 10px 26px rgba(147,50,79,.26)}
+.hero-c.pd-fl{--hero1:#506069;--hero2:#313F47;box-shadow:0 10px 26px rgba(49,63,71,.24)}
+@media(prefers-color-scheme:dark){.hero-c.pd-dn{--hero1:#15594E;--hero2:#0D3A38;box-shadow:none}.hero-c.pd-up{--hero1:#7C2B46;--hero2:#4A1829;box-shadow:none}.hero-c.pd-fl{--hero1:#3D4B54;--hero2:#27323A;box-shadow:none}}
+.hero-c.pr .hc-n{font-size:44px;letter-spacing:-.5px;text-shadow:0 1px 0 rgba(0,0,0,.12)}
+.trd.dn .ln{stroke:var(--good)}.trd.dn .ar{fill:var(--good)}.trd.dn .dt{stroke:var(--good)}
+.trd.up .ln{stroke:var(--up)}.trd.up .ar{fill:var(--up)}.trd.up .dt{stroke:var(--up)}
+.trd.fl .ln{stroke:var(--flat)}.trd.fl .ar{fill:var(--flat)}.trd.fl .dt{stroke:var(--flat)}
+.hero-c.pr .pvc.fl{color:#44525B}
+.tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tiles.t3 .tile{padding:10px 9px;min-width:0}.tiles.t3 .tv{font-size:16.5px;line-height:1.25;overflow-wrap:anywhere}.tiles.t3 .tl{font-size:12.5px}.tiles.t3 .ts{font-size:11.5px}
+.hero-c.pr .infb{z-index:2;background:rgba(0,0,0,.55)}.hero-c.pr .hc-top,.hero-c.pr .hc-n,.hero-c.pr .hc-s,.hero-c.pr .hc-row{position:relative;z-index:1}
+@media(max-width:700px){.tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr))}.tiles.t3 .tile:last-child{grid-column:auto}}
