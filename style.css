@@ -213,3 +213,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .dsr .sam{flex:0 0 120px;width:120px;max-width:100%;margin-left:auto}
 
 .alk{display:flex;gap:8px 20px;flex-wrap:wrap;justify-content:center;margin:6px 0 14px}.alk button{background:none!important;border:0!important;color:var(--ac);font-weight:600;min-height:44px;padding:0 6px;text-decoration:underline}.fnote{color:var(--mute);font-size:14px;margin:0 0 12px}.fnote a{color:var(--ac)}.anote{background:var(--chip);border:0;font-size:15px}
+
+/* v0.9.9-r2 iPhone: ช่องกรอกที่อยู่ใน <label> สืบทอดขนาดตัวอักษร 14px (label{font-size:14px} + input{font:inherit})
+   Safari บน iPhone จะซูมหน้าอัตโนมัติเมื่อแตะช่องที่ตัวอักษร <16px และไม่คืนขนาดเอง — กำหนด 16px เฉพาะจอเล็ก (iPhone แนวตั้ง/แนวนอน)
+   iPad ไม่เปลี่ยน; ไม่ปิดการซูมของผู้ใช้ (ไม่ใช้ maximum-scale / user-scalable) */
+@media(max-width:700px),(max-height:500px){input,select,textarea{font-size:16px}}
