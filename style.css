@@ -291,3 +291,7 @@ details.mo{margin-top:10px}details.mo summary{cursor:pointer;color:var(--mute);m
 .tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tiles.t3 .tile{padding:10px 9px;min-width:0}.tiles.t3 .tv{font-size:16.5px;line-height:1.25;overflow-wrap:anywhere}.tiles.t3 .tl{font-size:12.5px}.tiles.t3 .ts{font-size:11.5px}
 .hero-c.pr .infb{z-index:2;background:rgba(0,0,0,.55)}.hero-c.pr .hc-top,.hero-c.pr .hc-n,.hero-c.pr .hc-s,.hero-c.pr .hc-row{position:relative;z-index:1}
 @media(max-width:700px){.tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr))}.tiles.t3 .tile:last-child{grid-column:auto}}
+
+/* v0.9.14 Registration UX */
+.vsteps{margin:6px 0 12px;padding-left:22px;line-height:1.6}.vsteps li{margin:4px 0}
+#rsb:disabled{opacity:.55;cursor:not-allowed}
