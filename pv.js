@@ -16,8 +16,9 @@ const lev1=(a,b)=>{if(a===b)return true;if(Math.abs(a.length-b.length)>1)return 
 /* v0.9.18 ระดับ 2 (ต้องให้ผู้ใช้ตรวจ ไม่รวมเอง): ชื่อเขียนต่างกันเรื่องยี่ห้อ/คำย่อ/ลำดับคำ แต่ตัวเลขขนาดและหน่วยตรงกันทุกตัว
    ยี่ห้อ ARO/เอโร่ ไม่ใช่ข้อมูลขนาด FZ=แช่แข็ง  "100-200 ตัว/กก." เป็นเกรดขนาด = "100-200" และ "X1" (แพ็ค 1) ไม่ใช่ขนาด */
 export const nameCore=s=>{let t=cleanName(s).normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").replace(/\baro\b|เอโร่|เอโร/g," ").replace(/\bfz\b|frozen/g,"แช่แข็ง")
-  .replace(/(\d+\s*[-–]\s*\d+)\s*ตัว\s*\/?\s*(?:กก|กิโลกรัม|kg)\.?/g,"$1 ").replace(/x\s*1(?!\d)/g," ");
- const k=looseKey(t);return{text:k.replace(/\d+(?:¤\d+)?(?:kg|ml|g|l)?|¦|¤|x/g,""),meas:(k.match(/\d+(?:¤\d+)?(?:kg|ml|g|l)/g)||[]).sort().join(","),nums:(k.match(/\d+(?:¤\d+)?/g)||[]).sort().join(",")}};
+  .replace(/(\d+\s*[-–]\s*\d+)\s*ตัว\s*\/?\s*(?:กก|กิโลกรัม|kg)\.?/g,"$1 ").replace(/x\s*1(?!\d)/g," ")
+  .replace(/\d+\s*แถม\s*\d+(?:\s+\d(?!\d))*/g," "); // v0.9.23 โปรโมชั่น "4แถม1" (OCR อาจอ่านเป็น "4แถม1 5") ไม่ใช่ขนาดสินค้า — ตัดออกก่อนเทียบขนาด (ใช้เฉพาะเทียบตอนรวมเอง/ข้อเสนอ ไม่ใช่การรวมอัตโนมัติ)
+ const k=looseKey(t);return{text:k.replace(/\d+(?:¤\d+)?(?:kg|ml|g|l)?|¦|¤|x/g,""),meas:(k.match(/\d+(?:¤\d+)?(?:kg|ml|g|l)/g)||[]).sort().join(","),nums:(k.match(/\d+(?:¤\d+)?/g)||[]).sort().join(","),seq:(k.match(/\d/g)||[]).join("")}};
 const dice=(a,b)=>{if(a===b)return 1;const g=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const x=s.slice(i,i+2);m.set(x,(m.get(x)||0)+1)}return m},A=g(a),B=g(b);let c=0,n=0,m=0;for(const[k,v]of A){n+=v;c+=Math.min(v,B.get(k)||0)}for(const v of B.values())m+=v;return n+m?2*c/(n+m):0};
 export const sameSize=(a,b)=>{const x=nameCore(a),y=nameCore(b);return x.meas===y.meas&&x.nums===y.nums};
 export const similarCore=(a,b)=>{const x=nameCore(a),y=nameCore(b);return x.meas===y.meas&&x.nums===y.nums&&Math.min(x.text.length,y.text.length)>=6&&dice(x.text,y.text)>=0.88};
@@ -94,4 +95,27 @@ export function nameResolver(products, aliases) {
   (products || []).forEach(p => put(pn, looseKey(p.name), p.id));
   (aliases || []).filter(a => a.status === "confirmed" && a.alias_text).forEach(a => { const k = normKey(a.alias_text); if (k && !am.has(k)) am.set(k, a.product_id); put(lm, looseKey(a.alias_text), a.product_id); });
   return n => { const x = am.get(normKey(n)); if (x) return x; const l = looseKey(n); if (lm.has(l)) return lm.get(l) || null; return pn.get(l) || null; };
+}
+
+/* v0.9.23 ตรวจก่อนรวมสินค้า "ด้วยตนเอง" (openMerge) — ไม่ใช่การรวมอัตโนมัติ (ซึ่งยังใช้ looseKey/alias แบบเข้มงวดเดิม)
+   ok:true  → รวมได้ (warn:true = ชื่อต่างกันจากข้อความ OCR ให้แสดงคำเตือนแล้วให้ผู้ใช้ยืนยัน)
+   ok:false → ไม่รวม: ขนาดในชื่อขัดแย้งและไม่มีข้อมูลที่ผู้ใช้ยืนยันรองรับ หรือหน่วย/ปริมาณต่อหน่วยที่ยืนยันแล้วขัดแย้งกันจริง
+   ข้อมูลยืนยัน = รายการที่ state confirmed/pack ที่มี q (หน่วยและปริมาณต่อจำนวนซื้อ) */
+const dataProf=p=>{const m=new Map();for(const r of p.items||[]){if(!(r.state==="confirmed"||r.state==="pack")||!r.q||!(r.qty>0))continue;
+  for(const[d,v]of[["kg",r.q.weight_kg],["l",r.q.volume_l],["pcs",r.q.pieces]])if(v>0){const a=m.get(d)||[];a.push(v/r.qty);m.set(d,a)}}return m};
+export function mergeCheck(members){
+  const ms=(members||[]).filter(Boolean);if(ms.length<2)return{ok:false,reason:"count"};
+  const base=ms.find(p=>p.mapped)||ms[0],diff=ms.filter(p=>p!==base&&!sameSize(p.name,base.name));
+  if(!diff.length)return{ok:true,warn:false};
+  const pr=ms.map(dataProf);
+  if(pr.some(m=>!m.size))return{ok:false,reason:"size"};              // ไม่มีข้อมูลยืนยันรองรับ → คงการป้องกันเดิม
+  const dk=m=>[...m.keys()].sort().join("+");
+  if(new Set(pr.map(dk)).size>1)return{ok:false,reason:"unit"};       // หน่วยที่ยืนยัน (กก./ลิตร/ชิ้น) ไม่ตรงกัน
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  for(const d of pr[0].keys()){const v=pr.map(m=>mean(m.get(d)));if(Math.max(...v)-Math.min(...v)>0.01*Math.max(...v))return{ok:false,reason:"perpack"}}
+  const cs=ms.map(p=>nameCore(p.name));
+  if(new Set(cs.map(c=>c.meas)).size>1||new Set(cs.map(c=>c.seq)).size>1)return{ok:false,reason:"size"}; // ต่างกันเฉพาะการเว้นวรรคตัวเลข (เช่น "18" กับ "1 8") เท่านั้นที่ถือเป็นความต่างจาก OCR; ตัวเลขขนาดคนละค่า (18 กับ 24) ยังบล็อก
+   // ขนาดมีหน่วยวัด (กก./ก./มล./ล.) ในชื่อต่างกัน
+  const a=cs.map(c=>c.text);for(let i=1;i<a.length;i++)if(dice(a[0],a[i])<0.6)return{ok:false,reason:"type"}; // ชนิดสินค้าต่างกัน
+  return{ok:true,warn:true};
 }
