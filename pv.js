@@ -97,25 +97,23 @@ export function nameResolver(products, aliases) {
   return n => { const x = am.get(normKey(n)); if (x) return x; const l = looseKey(n); if (lm.has(l)) return lm.get(l) || null; return pn.get(l) || null; };
 }
 
-/* v0.9.23 ตรวจก่อนรวมสินค้า "ด้วยตนเอง" (openMerge) — ไม่ใช่การรวมอัตโนมัติ (ซึ่งยังใช้ looseKey/alias แบบเข้มงวดเดิม)
-   ok:true  → รวมได้ (warn:true = ชื่อต่างกันจากข้อความ OCR ให้แสดงคำเตือนแล้วให้ผู้ใช้ยืนยัน)
-   ok:false → ไม่รวม: ขนาดในชื่อขัดแย้งและไม่มีข้อมูลที่ผู้ใช้ยืนยันรองรับ หรือหน่วย/ปริมาณต่อหน่วยที่ยืนยันแล้วขัดแย้งกันจริง
-   ข้อมูลยืนยัน = รายการที่ state confirmed/pack ที่มี q (หน่วยและปริมาณต่อจำนวนซื้อ) */
+/* v0.9.24 หลักการรวมสินค้า "ด้วยตนเอง" (ลากวาง / เลือกหลายรายการ / การ์ดแนะนำ / หน้าสินค้า ใช้ openMerge เดียวกัน)
+   ไม่มีการปฏิเสธ: ผู้ใช้เป็นคนยืนยันว่าเป็นสินค้าเดียวกัน ความต่างของชื่อ/ตัวเลข/OCR/ขนาดไม่ครบ = คำเตือน (warns)
+   การรวมอัตโนมัติ (alias/looseKey/dupClusters) ไม่เกี่ยวข้อง และยังเข้มงวดเดิม
+   warns: name = ชื่อหรือขนาดที่อ่านได้ต่างกัน · nodata = บางชื่อยังไม่มีปริมาณที่ผู้ใช้ยืนยัน · unit = หน่วยที่ยืนยันต่างกัน
+          perpack = ปริมาณต่อจำนวนซื้อต่างกัน · type = ชื่อดูคนละชนิด
+   unit/perpack ไม่ทำให้ข้อมูลเสีย: buildModel/buildPriceModel เก็บปริมาณและราคาแยกตามหน่วยอยู่แล้ว (กก./ลิตร/ชิ้น แยกกัน ไม่เฉลี่ยข้ามหน่วย) */
 const dataProf=p=>{const m=new Map();for(const r of p.items||[]){if(!(r.state==="confirmed"||r.state==="pack")||!r.q||!(r.qty>0))continue;
   for(const[d,v]of[["kg",r.q.weight_kg],["l",r.q.volume_l],["pcs",r.q.pieces]])if(v>0){const a=m.get(d)||[];a.push(v/r.qty);m.set(d,a)}}return m};
 export function mergeCheck(members){
-  const ms=(members||[]).filter(Boolean);if(ms.length<2)return{ok:false,reason:"count"};
-  const base=ms.find(p=>p.mapped)||ms[0],diff=ms.filter(p=>p!==base&&!sameSize(p.name,base.name));
-  if(!diff.length)return{ok:true,warn:false};
+  const ms=(members||[]).filter(Boolean),warns=[];if(ms.length<2)return{ok:false,warns,reason:"count"};
+  const base=ms.find(p=>p.mapped)||ms[0],cs=ms.map(p=>nameCore(p.name));
+  if(ms.some(p=>p!==base&&!sameSize(p.name,base.name)))warns.push("name");
   const pr=ms.map(dataProf);
-  if(pr.some(m=>!m.size))return{ok:false,reason:"size"};              // ไม่มีข้อมูลยืนยันรองรับ → คงการป้องกันเดิม
-  const dk=m=>[...m.keys()].sort().join("+");
-  if(new Set(pr.map(dk)).size>1)return{ok:false,reason:"unit"};       // หน่วยที่ยืนยัน (กก./ลิตร/ชิ้น) ไม่ตรงกัน
-  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
-  for(const d of pr[0].keys()){const v=pr.map(m=>mean(m.get(d)));if(Math.max(...v)-Math.min(...v)>0.01*Math.max(...v))return{ok:false,reason:"perpack"}}
-  const cs=ms.map(p=>nameCore(p.name));
-  if(new Set(cs.map(c=>c.meas)).size>1||new Set(cs.map(c=>c.seq)).size>1)return{ok:false,reason:"size"}; // ต่างกันเฉพาะการเว้นวรรคตัวเลข (เช่น "18" กับ "1 8") เท่านั้นที่ถือเป็นความต่างจาก OCR; ตัวเลขขนาดคนละค่า (18 กับ 24) ยังบล็อก
-   // ขนาดมีหน่วยวัด (กก./ก./มล./ล.) ในชื่อต่างกัน
-  const a=cs.map(c=>c.text);for(let i=1;i<a.length;i++)if(dice(a[0],a[i])<0.6)return{ok:false,reason:"type"}; // ชนิดสินค้าต่างกัน
-  return{ok:true,warn:true};
+  if(pr.some(m=>!m.size))warns.push("nodata");
+  const dk=m=>[...m.keys()].sort().join("+"),known=pr.filter(m=>m.size);
+  if(new Set(known.map(dk)).size>1)warns.push("unit");
+  else if(known.length>1){const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;for(const d of known[0].keys()){const v=known.map(m=>mean(m.get(d)));if(Math.max(...v)-Math.min(...v)>0.01*Math.max(...v)){warns.push("perpack");break}}}
+  const a=cs.map(c=>c.text);if(a.some((t,i)=>i&&dice(a[0],t)<0.6))warns.push("type");
+  return{ok:true,warns,warn:warns.length>0};
 }
