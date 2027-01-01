@@ -20,15 +20,15 @@ export function validPoints(points) {
 }
 // basis: 'paid' | 'pre' ; คืน {product_id,name,dims:{kg:{...}}} เรียงตามชื่อ
 export function buildPriceModel(points, basis = "paid") {
-  const [, totKey] = BASES[basis] || BASES.paid, byP = new Map();
+  const [upKey, totKey] = BASES[basis] || BASES.paid, byP = new Map();
   for (const p of validPoints(points)) {
     const tot = n(p[totKey]); if (!(tot > 0)) continue;
-    const q = n(p.qty_base), unit = tot / q;
+    const q = n(p.qty_base), fx = p.price_fix === true && n(p[upKey]) > 0, unit = fx ? n(p[upKey]) : tot / q, pv = fx ? unit * q : tot; // price_fix: ใช้ราคา/หน่วยที่ใบเสร็จพิมพ์ แต่ปริมาณและยอดเงินยังเป็นค่าเดิม
     let P = byP.get(p.product_id); if (!P) byP.set(p.product_id, P = { product_id: p.product_id, name: p.product_name, dims: {} });
-    const D = P.dims[p.unit_code] || (P.dims[p.unit_code] = { unit: p.unit_code, rows: [], months: new Map(), qty: 0, amt: 0 });
-    D.rows.push({ id: p.id, day: p.day_bkk, month: p.month_bkk, at: p.purchased_at, seller: p.seller_name || "", receipt_id: p.receipt_id, receipt_no: p.receipt_no, item_id: p.receipt_item_id, qty: q, total: tot, unit_price: unit, tax: p.input_tax_status || "unknown", paid_total: n(p.total_paid), pre_total: n(p.total_before_vat) });
-    D.qty += q; D.amt += tot;
-    const M = D.months.get(p.month_bkk) || { month: p.month_bkk, qty: 0, amt: 0, n: 0 }; M.qty += q; M.amt += tot; M.n++; D.months.set(p.month_bkk, M);
+    const D = P.dims[p.unit_code] || (P.dims[p.unit_code] = { unit: p.unit_code, rows: [], months: new Map(), qty: 0, amt: 0, pamt: 0 });
+    D.rows.push({ id: p.id, day: p.day_bkk, month: p.month_bkk, at: p.purchased_at, seller: p.seller_name || "", receipt_id: p.receipt_id, receipt_no: p.receipt_no, item_id: p.receipt_item_id, qty: q, total: tot, unit_price: unit, pv, tax: p.input_tax_status || "unknown", paid_total: n(p.total_paid), pre_total: n(p.total_before_vat) });
+    D.qty += q; D.amt += tot; D.pamt += pv;
+    const M = D.months.get(p.month_bkk) || { month: p.month_bkk, qty: 0, amt: 0, pamt: 0, n: 0 }; M.qty += q; M.amt += tot; M.pamt += pv; M.n++; D.months.set(p.month_bkk, M);
   }
   const out = [];
   for (const P of byP.values()) {
@@ -37,8 +37,8 @@ export function buildPriceModel(points, basis = "paid") {
       D.latest = D.rows[0];
       const lo = D.rows.reduce((m, x) => (x.unit_price < m.unit_price ? x : m)), hi = D.rows.reduce((m, x) => (x.unit_price > m.unit_price ? x : m));
       D.min = lo; D.max = hi;
-      D.avg_all = r4(D.amt / D.qty);
-      D.monthly = [...D.months.values()].sort((a, b) => (a.month < b.month ? -1 : 1)).map(m => ({ month: m.month, avg: r4(m.amt / m.qty), qty: r4(m.qty), amt: r2(m.amt), n: m.n }));
+      D.avg_all = r4(D.pamt / D.qty);
+      D.monthly = [...D.months.values()].sort((a, b) => (a.month < b.month ? -1 : 1)).map(m => ({ month: m.month, avg: r4(m.pamt / m.qty), qty: r4(m.qty), amt: r2(m.amt), n: m.n }));
       D.mom = D.monthly.map((m, i) => { const pm = D.monthly.find(x => x.month === prevMonth(m.month)); // เทียบเฉพาะ "เดือนก่อนหน้าติดกัน" ที่มีข้อมูลจริง
         return { month: m.month, pct: pm ? r2((m.avg - pm.avg) / pm.avg * 100) : null }; });
       delete D.months;
@@ -58,4 +58,24 @@ export function similar(name, products, norm, min = 0.6) {
   const a = tok(name); if (!a.size) return [];
   return (products || []).map(p => { const b = tok(p.name); let c = 0; for (const t of a) if (b.has(t)) c++; return { p, s: c / Math.max(Math.min(a.size, b.size), 1) }; })
     .filter(x => x.s >= min && norm(x.p.name) !== norm(name)).sort((x, y) => y.s - x.s).slice(0, 3).map(x => x.p);
+}
+
+/* v0.9.20 ราคาต่อหน่วยที่ใบเสร็จพิมพ์ไว้ — แก้เฉพาะ "การปัดเศษของราคา" โดยไม่แตะปริมาณ/ยอดเงินที่บันทึกหรือผู้ใช้ยืนยัน
+   (ปริมาณ qty_base และยอด total_* คงเดิมทุกค่า จึงตรงกับหน้าสรุป) ใช้เมื่อครบทุกข้อ:
+   1) ปริมาณที่บันทึกเป็น confirmed และหน่วยตรงกับมิติของปริมาณ (kg↔น้ำหนัก, l↔ปริมาตร, pcs↔ชิ้น) และเท่ากับ qty_base ของ view
+   2) ปริมาณในใบเสร็จต่างจากที่บันทึกเพียงการปัดเศษ (ไม่เกิน 0.0051 และไม่เกิน 0.5%) — ถ้าต่างมากกว่านั้น (แพ็ค/เปลี่ยนหน่วย/ผู้ใช้แก้) ไม่ใช้
+   3) ใบเสร็จคำนวณลงตัวเอง: ราคา×จำนวน = ยอดบรรทัด = ยอดสุทธิ = ยอดจ่าย (±1 สตางค์) และไม่มีส่วนลดบรรทัด/ส่วนลดท้ายบิล
+   เงื่อนไขไม่ครบ → คืนจุดเดิมทุกประการ (ไม่ซ่อนการเปลี่ยนราคาจริง) */
+export function refinePoint(p, it, ov) {
+  if (!it || !ov || ov.status !== "confirmed") return p;
+  const up = n(it.unit_price), q = n(it.qty), L = n(it.line_total), qb = n(p.qty_base), tp = n(p.total_paid), ok = x => Number.isFinite(x) && x > 0;
+  if (![up, q, L, qb, tp].every(ok)) return p;
+  const mv = p.unit_code === "kg" ? n(ov.weight_kg) : p.unit_code === "l" ? n(ov.volume_l) : p.unit_code === "pcs" ? n(ov.pieces) : NaN;
+  if (!ok(mv) || Math.abs(mv - qb) > 0.0006) return p; // หน่วย/มิติของปริมาณที่ยืนยันต้องตรงกับ qty_base ที่ใช้คำนวณ
+  const e = 0.0101;
+  if (Math.abs(up * q - L) > e || !ok(n(it.net_amount)) || Math.abs(n(it.net_amount) - L) > e || Math.abs(tp - L) > e) return p;
+  if (Math.abs(n(it.line_discount) || 0) > 0.005 || Math.abs(n(it.allocated_bill_discount) || 0) > 0.005) return p;
+  const d = Math.abs(q - qb); if (d > 0.0051 || d / qb > 0.005) return p;
+  const pre = n(p.total_before_vat) > 0 ? up * n(p.total_before_vat) / tp : p.unit_price_before_vat;
+  return { ...p, price_fix: true, unit_price_paid: up, unit_price_before_vat: pre };
 }

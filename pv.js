@@ -13,14 +13,25 @@ export const looseKey=s=>{let t=cleanName(s).normalize("NFKC").toLowerCase().rep
 export const sizeSig=s=>{const t=looseKey(s);return [...(t.match(/\d+(?:¤\d+)?(?:kg|ml|g|l)/g)||[]),...(t.match(/\d+x\d+/g)||[]),...(t.match(/\d+(?:ชิ้น|ฟอง|ใบ|แผ่น|อัน|ซอง|ขวด|ถุง|แพ็ค|กล่อง)/g)||[]),"#"+(t.match(/\d+(?:¤\d+)?/g)||[]).sort().join(",")].sort().join("|")};
 const baseKey=s=>looseKey(s).replace(/\d+(?:¤\d+)?(?:kg|ml|g|l|x|ชิ้น|ฟอง|ใบ|แผ่น|อัน|ซอง|ขวด|ถุง|แพ็ค|กล่อง)?|¦|¤/g,"");
 const lev1=(a,b)=>{if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;if(a.length===b.length)return a.slice(i+1)===b.slice(i+1);const[l,sh]=a.length>b.length?[a,b]:[b,a];return l.slice(i+1)===sh.slice(i)};
+/* v0.9.18 ระดับ 2 (ต้องให้ผู้ใช้ตรวจ ไม่รวมเอง): ชื่อเขียนต่างกันเรื่องยี่ห้อ/คำย่อ/ลำดับคำ แต่ตัวเลขขนาดและหน่วยตรงกันทุกตัว
+   ยี่ห้อ ARO/เอโร่ ไม่ใช่ข้อมูลขนาด FZ=แช่แข็ง  "100-200 ตัว/กก." เป็นเกรดขนาด = "100-200" และ "X1" (แพ็ค 1) ไม่ใช่ขนาด */
+export const nameCore=s=>{let t=cleanName(s).normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").replace(/\baro\b|เอโร่|เอโร/g," ").replace(/\bfz\b|frozen/g,"แช่แข็ง")
+  .replace(/(\d+\s*[-–]\s*\d+)\s*ตัว\s*\/?\s*(?:กก|กิโลกรัม|kg)\.?/g,"$1 ").replace(/x\s*1(?!\d)/g," ");
+ const k=looseKey(t);return{text:k.replace(/\d+(?:¤\d+)?(?:kg|ml|g|l)?|¦|¤|x/g,""),meas:(k.match(/\d+(?:¤\d+)?(?:kg|ml|g|l)/g)||[]).sort().join(","),nums:(k.match(/\d+(?:¤\d+)?/g)||[]).sort().join(",")}};
+const dice=(a,b)=>{if(a===b)return 1;const g=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const x=s.slice(i,i+2);m.set(x,(m.get(x)||0)+1)}return m},A=g(a),B=g(b);let c=0,n=0,m=0;for(const[k,v]of A){n+=v;c+=Math.min(v,B.get(k)||0)}for(const v of B.values())m+=v;return n+m?2*c/(n+m):0};
+export const sameSize=(a,b)=>{const x=nameCore(a),y=nameCore(b);return x.meas===y.meas&&x.nums===y.nums};
+export const similarCore=(a,b)=>{const x=nameCore(a),y=nameCore(b);return x.meas===y.meas&&x.nums===y.nums&&Math.min(x.text.length,y.text.length)>=6&&dice(x.text,y.text)>=0.88};
+/* ชื่อที่เหมาะสมที่สุดสำหรับเสนอเป็นชื่อสินค้าหลัก: ใช้ชื่อที่ผูกไว้แล้ว ไม่งั้นเลือกชื่อที่เป็นภาษาไทยอ่านง่ายที่สุด (ไม่ขึ้นต้นด้วยรหัส/ยี่ห้อตัวย่อ) */
+export const suggestName=members=>{const m=members.find(p=>p.mapped);if(m)return m.name;const sc=n=>(String(n).match(/[ก-๙]/g)||[]).length-3*(String(n).match(/\b[A-Za-z]{2,}\b/g)||[]).length-((/^\s*[A-Za-z]/.test(n))?4:0);return[...members].sort((a,b)=>sc(b.name)-sc(a.name)||b.amountC-a.amountC)[0].name};
 /* กลุ่มสินค้าที่อาจซ้ำกัน: ชื่อหลักเหมือนกัน (หรือต่างกัน 1 ตัวอักษร) และขนาด/ตัวเลขตรงกันทุกตัว — ไม่รวมสินค้าที่ผูกไว้ต่างกันสองตัว */
-export function dupClusters(products){const P=products.filter(p=>p.items&&p.items.length),par=P.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i]));
+export function dupClusters(products){const rv=new Set(),P=products.filter(p=>p.items&&p.items.length),par=P.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i]));
  const info=P.map(p=>({b:baseKey(p.name),z:sizeSig(p.name)}));
- for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){if(info[i].z!==info[j].z)continue;if(P[i].mapped&&P[j].mapped&&P[i].id!==P[j].id)continue;const a=info[i].b,b=info[j].b;
-  if(a&&b&&(a===b||(Math.min(a.length,b.length)>=6&&lev1(a,b)))){
-   const ri=f(i),rj=f(j);if(ri===rj)continue;const mp=new Set([...P.keys()].filter(k=>f(k)===ri||f(k)===rj).filter(k=>P[k].mapped).map(k=>P[k].id));if(mp.size>1)continue;par[ri]=rj}}
+ for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const sg=info[i].z===info[j].z;if(!sg&&!similarCore(P[i].name,P[j].name))continue;if(P[i].mapped&&P[j].mapped&&P[i].id!==P[j].id&&looseKey(P[i].name)!==looseKey(P[j].name))continue;const a=info[i].b,b=info[j].b;
+  const t1=sg&&a&&b&&(a===b||(Math.min(a.length,b.length)>=6&&lev1(a,b)));
+  if(t1||similarCore(P[i].name,P[j].name)){if(!t1)rv.add(i).add(j);
+   const ri=f(i),rj=f(j);if(ri===rj)continue;const mp=new Set([...P.keys()].filter(k=>f(k)===ri||f(k)===rj).filter(k=>P[k].mapped).map(k=>looseKey(P[k].name)));if(mp.size>1)continue;par[ri]=rj}}
  const M=new Map();P.forEach((p,i)=>{const r=f(i);(M.get(r)||M.set(r,[]).get(r)).push(p)});
- return[...M.values()].filter(a=>a.length>1).map(a=>{const mem=[...a].sort((x,y)=>(y.mapped-x.mapped)||y.amountC-x.amountC);return{members:mem,target:mem[0]}}).sort((a,b)=>b.members.reduce((s,p)=>s+p.amountC,0)-a.members.reduce((s,p)=>s+p.amountC,0))}
+ return[...M.values()].filter(a=>a.length>1).map(a=>{const mem=[...a].sort((x,y)=>(y.mapped-x.mapped)||y.amountC-x.amountC);return{members:mem,target:mem[0],review:a.some(p=>rv.has(P.indexOf(p)))}}).sort((a,b)=>b.members.reduce((s,p)=>s+p.amountC,0)-a.members.reduce((s,p)=>s+p.amountC,0))}
 const has=q=>q&&(q.weight_kg!=null||q.volume_l!=null||q.pieces!=null);
 function packSuggest(alias,units,qty){if(!alias||alias.pack_qty==null||!alias.pack_unit_id)return null;if(!Number.isInteger(Number(qty))||!(qty>0))return null;
  const u=units.get(alias.pack_unit_id);if(!u)return null;const t=Number(alias.pack_qty)*Number(qty);
@@ -32,16 +43,18 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
  // match on alias_text with the app's own normKey: DB column alias_normalized is GENERATED (expression owned by the DB), so the client never relies on it
  aliases.filter(a=>a.status==="confirmed"&&a.alias_text).forEach(a=>{const k=normKey(a.alias_text);if(k&&!am.has(k))am.set(k,a)});
  // v0.9.15: ชื่อที่ต่างกันเฉพาะช่องว่าง/เครื่องหมาย/รูปแบบหน่วย → ใช้ alias ที่ยืนยันแล้วของสินค้าเดียวกัน (ถ้ามีหลายสินค้าที่ชนกันจะไม่เดา)
- const lm=new Map();aliases.filter(a=>a.status==="confirmed"&&a.alias_text).forEach(a=>{const k=looseKey(a.alias_text);if(!k)return;const o=lm.get(k);if(!o)lm.set(k,a);else if(o&&o.product_id!==a.product_id)lm.set(k,null)});
+ const lm=new Map();aliases.filter(a=>a.status==="confirmed"&&a.alias_text).forEach(a=>{const k=looseKey(a.alias_text);if(!k)return;const o=lm.get(k);if(o===null)return;if(o===undefined)lm.set(k,a);else if(o.product_id!==a.product_id)lm.set(k,null)});
+ // v0.9.18 ชื่อในใบเสร็จเหมือนชื่อสินค้าที่ตั้งไว้ (ไม่ต้องมี alias) → เป็นสินค้านั้นเลย ถ้ามีสินค้าชื่อซ้ำหลายตัวจะไม่เดา
+ const pnm=new Map();products.forEach(p=>{const k=looseKey(p.name);if(!k)return;const o=pnm.get(k);if(o===undefined)pnm.set(k,p);else if(o&&o.id!==p.id)pnm.set(k,null)});
  // one record per item_id (lines are summed; duplicated lines were already removed upstream by item_id|split_id)
  const L=new Map();
  for(const l of lines){let x=L.get(l.item_id);if(!x){x={item_id:l.item_id,receipt_id:l.receipt_id,date:String(l.purchase_date).slice(0,10),amountC:0,split:false};L.set(l.item_id,x)}x.amountC+=cents(l.amount_paid);if(l.split_id)x.split=true}
  const recs=[];
  for(const x of L.values()){
-  const it=im.get(x.item_id)||{},name=it.raw_name||"(ไม่พบชื่อสินค้า)",key=normKey(name),ov=om.get(x.item_id),al0=am.get(key),alL=al0?null:lm.get(looseKey(name)),al=al0||alL||undefined,pr=al?pm.get(al.product_id):null,r=rm.get(x.receipt_id)||{};
+  const it=im.get(x.item_id)||{},name=it.raw_name||"(ไม่พบชื่อสินค้า)",key=normKey(name),ov=om.get(x.item_id),al0=am.get(key),lk0=looseKey(name),alL=al0?null:lm.get(lk0),ambA=!al0&&lm.get(lk0)===null,al=al0||alL||undefined,pByName=al||ambA?null:(pnm.get(looseKey(name))||null),pr=al?pm.get(al.product_id):pByName,r=rm.get(x.receipt_id)||{};
   const rec={item_id:x.item_id,receipt_id:x.receipt_id,date:x.date,amountC:x.amountC,name,qty:it.qty==null?null:Number(it.qty),seller:(r.merchant_id&&mname(r.merchant_id))||r.seller_name_raw||"",receipt_no:r.receipt_no||"",split:x.split,
    q:null,state:"pending",basis:"",reason:"",suggest:null,auto:null,overlay:ov||null,
-   product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id,loose:!!alL}:{key:"n:"+key,name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
+   product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id,loose:!!alL||!!pByName}:{key:"n:"+(looseKey(name)||key),name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
   const ptxt=name+(it.size_text?" "+it.size_text:"");
   const p=x.split?{status:"pending",reason:"รายการถูกแบ่งหลายหมวด ระบบไม่แบ่งปริมาณให้"}:parseQty(ptxt,it.qty,al?.qty_mode||null);
   rec.auto=p;
@@ -72,3 +85,13 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
  recs.forEach(r=>T[r.state]++);prods.forEach(p=>Object.entries(p.pieces).forEach(([k,v])=>T.pieces[k]=(T.pieces[k]||0)+v));
  T.nKnown=T.auto+T.confirmed+T.pack;
  return{items:recs,products:prods,groups,totals:T}}
+
+/* v0.9.20 ชื่อในใบเสร็จ → product_id (ใช้ใน autoLink) กติกาเดียวกับ buildModel: exact alias → loose alias → ชื่อสินค้า
+   loose key ที่ชนกันหลายสินค้า = กำกวมตลอด (null) ไม่เลือกใหม่แม้พบรายการที่ 3 และไม่ถอยไปเดาจากชื่อสินค้า */
+export function nameResolver(products, aliases) {
+  const am = new Map(), lm = new Map(), pn = new Map();
+  const put = (m, k, id) => { if (!k) return; const o = m.get(k); if (o === null) return; if (o === undefined) m.set(k, id); else if (o !== id) m.set(k, null); };
+  (products || []).forEach(p => put(pn, looseKey(p.name), p.id));
+  (aliases || []).filter(a => a.status === "confirmed" && a.alias_text).forEach(a => { const k = normKey(a.alias_text); if (k && !am.has(k)) am.set(k, a.product_id); put(lm, looseKey(a.alias_text), a.product_id); });
+  return n => { const x = am.get(normKey(n)); if (x) return x; const l = looseKey(n); if (lm.has(l)) return lm.get(l) || null; return pn.get(l) || null; };
+}
