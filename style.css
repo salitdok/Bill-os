@@ -295,3 +295,6 @@ details.mo{margin-top:10px}details.mo summary{cursor:pointer;color:var(--mute);m
 /* v0.9.14 Registration UX */
 .vsteps{margin:6px 0 12px;padding-left:22px;line-height:1.6}.vsteps li{margin:4px 0}
 #rsb:disabled{opacity:.55;cursor:not-allowed}
+
+/* v0.9.15 จัดกลุ่มสินค้า */
+.prow .tag{white-space:nowrap}.rvw .row{gap:10px;align-items:center}

@@ -3,6 +3,24 @@ import {parseQty,groupOf,cleanName,GROUPS} from "./qty.js?v=0.8.4.4";
 export const cents=x=>Math.round(Number(x||0)*100);
 const r3=x=>Math.round(x*1000)/1000;
 export const normKey=s=>cleanName(s).toLowerCase().replace(/\s+/g," ").trim();
+/* v0.9.15 จับคู่ชื่อแบบหลวม: ต่างกันเฉพาะช่องว่าง/เครื่องหมาย/x และรูปแบบหน่วย (กก./kg, ก./กรัม, ล./ลิตร, มล./ml) เท่านั้น — ตัวเลขและขนาดต้องตรงกันทุกตัว */
+export const looseKey=s=>{let t=cleanName(s).normalize("NFKC").toLowerCase().replace(/[×✕✖*]/g,"x");
+ t=t.replace(/(\d),(\d{3})(?!\d)/g,"$1$2").replace(/(\d)\.(\d)/g,"$1¤$2")
+  .replace(/(\d)\s*(?:กิโลกรัม|กก|kg)\.?(?![a-z])/g,"$1kg").replace(/(\d)\s*(?:มิลลิลิตร|มล|ซีซี|cc|ml)\.?(?![a-z])/g,"$1ml")
+  .replace(/(\d)\s*(?:ลิตร|ล|l)\.?(?![a-zก-๙])/g,"$1l").replace(/(\d)\s*(?:กรัม|ก|g)\.?(?![a-zก-๙])/g,"$1g")
+  .replace(/(\d)[\s,\-\/]+(?=\d)/g,"$1¦").replace(/[\s.,\-_\/()\[\]{}'"`!?:;+]/g,"");
+ return t};
+export const sizeSig=s=>{const t=looseKey(s);return [...(t.match(/\d+(?:¤\d+)?(?:kg|ml|g|l)/g)||[]),...(t.match(/\d+x\d+/g)||[]),...(t.match(/\d+(?:ชิ้น|ฟอง|ใบ|แผ่น|อัน|ซอง|ขวด|ถุง|แพ็ค|กล่อง)/g)||[]),"#"+(t.match(/\d+(?:¤\d+)?/g)||[]).sort().join(",")].sort().join("|")};
+const baseKey=s=>looseKey(s).replace(/\d+(?:¤\d+)?(?:kg|ml|g|l|x|ชิ้น|ฟอง|ใบ|แผ่น|อัน|ซอง|ขวด|ถุง|แพ็ค|กล่อง)?|¦|¤/g,"");
+const lev1=(a,b)=>{if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;if(a.length===b.length)return a.slice(i+1)===b.slice(i+1);const[l,sh]=a.length>b.length?[a,b]:[b,a];return l.slice(i+1)===sh.slice(i)};
+/* กลุ่มสินค้าที่อาจซ้ำกัน: ชื่อหลักเหมือนกัน (หรือต่างกัน 1 ตัวอักษร) และขนาด/ตัวเลขตรงกันทุกตัว — ไม่รวมสินค้าที่ผูกไว้ต่างกันสองตัว */
+export function dupClusters(products){const P=products.filter(p=>p.items&&p.items.length),par=P.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i]));
+ const info=P.map(p=>({b:baseKey(p.name),z:sizeSig(p.name)}));
+ for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){if(info[i].z!==info[j].z)continue;if(P[i].mapped&&P[j].mapped&&P[i].id!==P[j].id)continue;const a=info[i].b,b=info[j].b;
+  if(a&&b&&(a===b||(Math.min(a.length,b.length)>=6&&lev1(a,b)))){
+   const ri=f(i),rj=f(j);if(ri===rj)continue;const mp=new Set([...P.keys()].filter(k=>f(k)===ri||f(k)===rj).filter(k=>P[k].mapped).map(k=>P[k].id));if(mp.size>1)continue;par[ri]=rj}}
+ const M=new Map();P.forEach((p,i)=>{const r=f(i);(M.get(r)||M.set(r,[]).get(r)).push(p)});
+ return[...M.values()].filter(a=>a.length>1).map(a=>{const mem=[...a].sort((x,y)=>(y.mapped-x.mapped)||y.amountC-x.amountC);return{members:mem,target:mem[0]}}).sort((a,b)=>b.members.reduce((s,p)=>s+p.amountC,0)-a.members.reduce((s,p)=>s+p.amountC,0))}
 const has=q=>q&&(q.weight_kg!=null||q.volume_l!=null||q.pieces!=null);
 function packSuggest(alias,units,qty){if(!alias||alias.pack_qty==null||!alias.pack_unit_id)return null;if(!Number.isInteger(Number(qty))||!(qty>0))return null;
  const u=units.get(alias.pack_unit_id);if(!u)return null;const t=Number(alias.pack_qty)*Number(qty);
@@ -13,27 +31,31 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
  const um=new Map(units.map(u=>[u.id,u])),pm=new Map(products.map(p=>[p.id,p])),am=new Map();
  // match on alias_text with the app's own normKey: DB column alias_normalized is GENERATED (expression owned by the DB), so the client never relies on it
  aliases.filter(a=>a.status==="confirmed"&&a.alias_text).forEach(a=>{const k=normKey(a.alias_text);if(k&&!am.has(k))am.set(k,a)});
+ // v0.9.15: ชื่อที่ต่างกันเฉพาะช่องว่าง/เครื่องหมาย/รูปแบบหน่วย → ใช้ alias ที่ยืนยันแล้วของสินค้าเดียวกัน (ถ้ามีหลายสินค้าที่ชนกันจะไม่เดา)
+ const lm=new Map();aliases.filter(a=>a.status==="confirmed"&&a.alias_text).forEach(a=>{const k=looseKey(a.alias_text);if(!k)return;const o=lm.get(k);if(!o)lm.set(k,a);else if(o&&o.product_id!==a.product_id)lm.set(k,null)});
  // one record per item_id (lines are summed; duplicated lines were already removed upstream by item_id|split_id)
  const L=new Map();
  for(const l of lines){let x=L.get(l.item_id);if(!x){x={item_id:l.item_id,receipt_id:l.receipt_id,date:String(l.purchase_date).slice(0,10),amountC:0,split:false};L.set(l.item_id,x)}x.amountC+=cents(l.amount_paid);if(l.split_id)x.split=true}
  const recs=[];
  for(const x of L.values()){
-  const it=im.get(x.item_id)||{},name=it.raw_name||"(ไม่พบชื่อสินค้า)",key=normKey(name),ov=om.get(x.item_id),al=am.get(key),pr=al?pm.get(al.product_id):null,r=rm.get(x.receipt_id)||{};
+  const it=im.get(x.item_id)||{},name=it.raw_name||"(ไม่พบชื่อสินค้า)",key=normKey(name),ov=om.get(x.item_id),al0=am.get(key),alL=al0?null:lm.get(looseKey(name)),al=al0||alL||undefined,pr=al?pm.get(al.product_id):null,r=rm.get(x.receipt_id)||{};
   const rec={item_id:x.item_id,receipt_id:x.receipt_id,date:x.date,amountC:x.amountC,name,qty:it.qty==null?null:Number(it.qty),seller:(r.merchant_id&&mname(r.merchant_id))||r.seller_name_raw||"",receipt_no:r.receipt_no||"",split:x.split,
    q:null,state:"pending",basis:"",reason:"",suggest:null,auto:null,overlay:ov||null,
-   product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id}:{key:"n:"+key,name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
+   product:pr?{key:"p:"+pr.id,name:pr.name,group:pr.ingredient_group||groupOf(pr.name),mapped:true,id:pr.id,loose:!!alL}:{key:"n:"+key,name:cleanName(name)||name,group:groupOf(cleanName(name)||name),mapped:false,id:null},alias:al||null};
   const ptxt=name+(it.size_text?" "+it.size_text:"");
   const p=x.split?{status:"pending",reason:"รายการถูกแบ่งหลายหมวด ระบบไม่แบ่งปริมาณให้"}:parseQty(ptxt,it.qty,al?.qty_mode||null);
   rec.auto=p;
   if(ov){if(ov.status==="excluded"){rec.state="excluded";rec.basis=ov.note||"ผู้ใช้ระบุว่าไม่นับ"}
-   else{rec.state="confirmed";rec.q={weight_kg:ov.weight_kg==null?null:Number(ov.weight_kg),volume_l:ov.volume_l==null?null:Number(ov.volume_l),pieces:ov.pieces==null?null:Number(ov.pieces),piece_label:ov.piece_label};rec.basis=ov.basis||""}}
-  else if(p.status==="auto"){rec.state="auto";rec.q={weight_kg:p.weight_kg,volume_l:p.volume_l,pieces:p.pieces,piece_label:p.piece_label};rec.basis=p.basis}
-  else{rec.reason=p.reason;if(!x.split)rec.suggest=packSuggest(al,um,it.qty)}
+   else{rec.state=ov.source==="pack_auto"?"pack":"confirmed";rec.q={weight_kg:ov.weight_kg==null?null:Number(ov.weight_kg),volume_l:ov.volume_l==null?null:Number(ov.volume_l),pieces:ov.pieces==null?null:Number(ov.pieces),piece_label:ov.piece_label};rec.basis=ov.basis||""}}
+  else if(p.status==="auto"){rec.state="auto";if(al?.qty_mode)rec.fromPack=true;rec.q={weight_kg:p.weight_kg,volume_l:p.volume_l,pieces:p.pieces,piece_label:p.piece_label};rec.basis=p.basis}
+  else{rec.reason=p.reason;if(!x.split){rec.suggest=packSuggest(al,um,it.qty);
+   // v0.9.15: ขนาดบรรจุที่ผู้ใช้เคยยืนยันกับชื่อนี้ → ใช้ต่อให้เลย (ยังเป็น "ระบบอ่านอัตโนมัติ" ไม่ใช่ "ยืนยันแล้ว") ยกเว้นกรณีข้อมูลขัดแย้งให้ถามเหมือนเดิม
+   if(rec.suggest&&!/ขัดแย้ง/.test(p.reason||"")){const g=rec.suggest;rec.state="auto";rec.q={weight_kg:g.weight_kg??null,volume_l:g.volume_l??null,pieces:g.pieces??null,piece_label:g.piece_label||null};rec.basis=`ใช้ขนาดบรรจุที่คุณเคยยืนยันไว้ (${al.pack_qty}) × จำนวนซื้อ ${it.qty}`;rec.fromPack=true;rec.suggest=null;rec.reason=""}}}
   recs.push(rec)}
  const P=new Map();
- for(const r of recs){let p=P.get(r.product.key);if(!p){p={...r.product,items:[],amountC:0,knownC:0,weight:0,volume:0,pieces:{},wC:0,vC:0,pcC:{},receipts:new Set(),counts:{auto:0,confirmed:0,pending:0,excluded:0}};P.set(r.product.key,p)}
+ for(const r of recs){let p=P.get(r.product.key);if(!p){p={...r.product,items:[],amountC:0,knownC:0,weight:0,volume:0,pieces:{},wC:0,vC:0,pcC:{},receipts:new Set(),counts:{auto:0,confirmed:0,pack:0,pending:0,excluded:0}};P.set(r.product.key,p)}
   p.items.push(r);p.amountC+=r.amountC;p.receipts.add(r.receipt_id);p.counts[r.state]++;
-  if(has(r.q)&&(r.state==="auto"||r.state==="confirmed")){p.knownC+=r.amountC;
+  if(has(r.q)&&(r.state==="auto"||r.state==="confirmed"||r.state==="pack")){p.knownC+=r.amountC;
    if(r.q.weight_kg!=null){p.weight+=r.q.weight_kg;p.wC+=r.amountC}
    if(r.q.volume_l!=null){p.volume+=r.q.volume_l;p.vC+=r.amountC}
    if(r.q.pieces!=null){const lb=r.q.piece_label||"ชิ้น";p.pieces[lb]=(p.pieces[lb]||0)+r.q.pieces;p.pcC[lb]=(p.pcC[lb]||0)+r.amountC}}}
@@ -46,7 +68,7 @@ export function buildModel({lines,items,receipts,overlays,aliases,products,units
   return{name:g,products:ps,amountC:ps.reduce((s,p)=>s+p.amountC,0),weight:r3(ps.reduce((s,p)=>s+p.weight,0)),volume:r3(ps.reduce((s,p)=>s+p.volume,0)),pieces:pcs,
    pending:ps.reduce((s,p)=>s+p.counts.pending,0),auto:ps.reduce((s,p)=>s+p.counts.auto,0),nItems:ps.reduce((s,p)=>s+p.items.length,0),receipts:new Set(ps.flatMap(p=>[...p.receipts])).size}}).filter(Boolean);
  const T={nItems:recs.length,amountC:recs.reduce((s,r)=>s+r.amountC,0),knownC:prods.reduce((s,p)=>s+p.knownC,0),weight:r3(prods.reduce((s,p)=>s+p.weight,0)),volume:r3(prods.reduce((s,p)=>s+p.volume,0)),pieces:{},
-  auto:0,confirmed:0,pending:0,excluded:0};
+  auto:0,confirmed:0,pack:0,pending:0,excluded:0};
  recs.forEach(r=>T[r.state]++);prods.forEach(p=>Object.entries(p.pieces).forEach(([k,v])=>T.pieces[k]=(T.pieces[k]||0)+v));
- T.nKnown=T.auto+T.confirmed;
+ T.nKnown=T.auto+T.confirmed+T.pack;
  return{items:recs,products:prods,groups,totals:T}}
